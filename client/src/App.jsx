@@ -1132,7 +1132,7 @@ function App(){
         </div>
         <div className="formSection"><h4>Engagement &amp; retention</h4><div className="toggleGrid">
           <Toggle checked={ai.video?.engagement?.motion??true} onChange={v=>setEng('motion',v)} label="Moving pictures" hint="Each scene slowly zooms or pans (a different move each scene), so the picture never sits still. Rendering takes a little longer."/>
-          <Toggle checked={ai.video?.engagement?.hookTitle??true} onChange={v=>setEng('hookTitle',v)} label="Hook text at the start" hint="Shows the opening hook as a bold title for the first ~3 seconds, so silent scrollers know why to stay."/>
+          <Toggle checked={ai.video?.engagement?.hookTitle??true} onChange={v=>setEng('hookTitle',v)} label="Title card at the start" hint="Shows a bold title for the first ~3 seconds, so silent scrollers know why to stay. When captions are on it shows the video title, not the spoken first line, so the same line never appears twice."/>
           <Toggle checked={ai.video?.engagement?.progressBar??true} onChange={v=>setEng('progressBar',v)} label="Progress bar" hint="A thin red bar at the top fills up as the video plays. Viewers who see the end coming tend to stay for it."/>
           <Toggle checked={ai.video?.engagement?.endCta??true} onChange={v=>setEng('endCta',v)} label="Follow reminder at the end" hint="Shows a short follow message in the last 3 seconds."/>
         </div>

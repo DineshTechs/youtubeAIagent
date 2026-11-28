@@ -61,6 +61,9 @@ export function applyOpeningHook(story, language = 'English') {
     firstScene.narration = narration
       ? `${hook}${/[.!?।]$/u.test(hook) ? ' ' : '. '}${narration}`
       : hook;
+    // The narration often already opens with the same line ("क्या आप जानते हैं?"),
+    // which made the video say it twice. Keep only one copy.
+    firstScene.narration = removeRepeatedOpening(firstScene.narration).text;
   }
   if (typeof story.script === 'string') {
     const normalizedScript = normalizeForCompare(story.script);
@@ -129,4 +132,28 @@ export function chooseHook({original,optimized,story,language='English'}){
   if(o&&x.length<o.length*0.6&&good(o))return {hook:o,source:'story',reason:'optimized hook is much shorter than the story hook'};
   if(!good(x))return {hook:o||x,source:o?'story':'optimized',reason:`optimized hook does not match the narration (${fx.shared} shared words)`};
   return {hook:x,source:'optimized',reason:'optimized hook fits the narration'};
+}
+
+// ---- One opening line, not two ----------------------------------------------
+// "क्या आप जानते हैं? क्या आप जानते हैं कि राजा…" → "क्या आप जानते हैं कि राजा…".
+// Of the first two sentences, if one repeats the start of the other word for word,
+// the shorter copy is dropped. Nothing else in the narration is changed.
+const openingWords = t => normalizeForCompare(t).split(' ').filter(Boolean);
+function splitSentences(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().match(/[^.!?।॥]+[.!?।॥]+["”’')\]]*\s*|[^.!?।॥]+$/gu) || [];
+}
+export function removeRepeatedOpening(text) {
+  const original = String(text || '').replace(/\s+/g, ' ').trim();
+  let parts = splitSentences(original).map(s => s.trim()).filter(Boolean);
+  let removed = '';
+  while (parts.length >= 2) {
+    const a = openingWords(parts[0]), b = openingWords(parts[1]);
+    if (a.length < 2 || b.length < 2) break;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    if (!short.every((w, i) => long[i] === w)) break;
+    const dropIndex = a.length <= b.length ? 0 : 1;
+    removed = parts[dropIndex];
+    parts.splice(dropIndex, 1);
+  }
+  return {text: removed ? parts.join(' ') : original, removed};
 }

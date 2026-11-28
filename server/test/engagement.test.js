@@ -53,3 +53,39 @@ test('opening check notices a clipped first word', () => {
   assert.ok(wrong.warnings.some(w => w.includes('first word')) || wrong.complete === false);
 });
 
+
+test('title card never repeats the spoken first line when captions are on', async () => {
+  const spoken = 'क्या आप जानते हैं? राजा ने महल क्यों छोड़ा।';
+  assert.equal(onScreenHook({hook: 'क्या आप जानते हैं?', title: 'राजा का रहस्य #shorts', spoken, captionsOn: true}), 'राजा का रहस्य');
+  assert.equal(onScreenHook({hook: 'क्या आप जानते हैं?', title: 'क्या आप जानते हैं', spoken, captionsOn: true}), '');
+  assert.equal(onScreenHook({hook: 'क्या आप जानते हैं?', title: 'T', spoken, captionsOn: false}), 'क्या आप जानते हैं?');
+});
+
+test('the opening line is said once, not twice', async () => {
+  const {removeRepeatedOpening, applyOpeningHook} = await import('../src/utils/openingRetention.js');
+  assert.equal(removeRepeatedOpening('क्या आप जानते हैं? क्या आप जानते हैं कि राजा ने महल छोड़ा था।').text, 'क्या आप जानते हैं कि राजा ने महल छोड़ा था।');
+  assert.equal(removeRepeatedOpening('क्या आप जानते हैं कि राजा ने महल छोड़ा? क्या आप जानते हैं? फिर क्या हुआ।').text, 'क्या आप जानते हैं कि राजा ने महल छोड़ा? फिर क्या हुआ।');
+  const untouched = 'राजा ने महल छोड़ा। फिर रानी आई।';
+  assert.equal(removeRepeatedOpening(untouched).text, untouched);
+  const story = {hook: 'क्या आप जानते हैं?', scenes: [{sceneNumber: 1, narration: 'क्या आप जानते हैं कि इस किले में एक राज़ छिपा है।', visualPrompt: 'fort'}]};
+  applyOpeningHook(story, 'Hindi');
+  assert.equal(story.scenes[0].narration, 'क्या आप जानते हैं कि इस किले में एक राज़ छिपा है।');
+  const story2 = {hook: 'इस किले में एक राज़ छिपा है।', scenes: [{sceneNumber: 1, narration: 'सैकड़ों साल से कोई नहीं जान पाया।', visualPrompt: 'fort'}]};
+  applyOpeningHook(story2, 'Hindi');
+  assert.equal(story2.scenes[0].narration, 'इस किले में एक राज़ छिपा है। सैकड़ों साल से कोई नहीं जान पाया।');
+});
+
+test('same-looking scene pictures are spotted, different ones are not', async () => {
+  const {imageFingerprint, fingerprintDistance, NEAR_DUPLICATE_DISTANCE, variationPrompt} = await import('../src/utils/imageSimilarity.js');
+  const {spawnSync} = await import('node:child_process');
+  const os = await import('node:os'); const path = await import('node:path'); const fs = await import('node:fs/promises');
+  const ff = (await import('ffmpeg-static')).default || 'ffmpeg';
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dup-'));
+  const make = (name, src) => spawnSync(ff, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', src, '-frames:v', '1', path.join(dir, name)]);
+  make('a.png', 'testsrc2=s=576x1024'); make('b.png', 'testsrc2=s=576x1024,eq=brightness=0.05'); make('c.png', 'mandelbrot=s=576x1024');
+  const [a, b, c] = await Promise.all(['a', 'b', 'c'].map(n => imageFingerprint(path.join(dir, `${n}.png`))));
+  assert.ok(fingerprintDistance(a, b) <= NEAR_DUPLICATE_DISTANCE, 'a slightly brighter copy counts as the same picture');
+  assert.ok(fingerprintDistance(a, c) > NEAR_DUPLICATE_DISTANCE, 'a different picture does not');
+  assert.match(variationPrompt('A king in a palace.', 1), /^Wide shot.*A king in a palace\.$/);
+  await fs.rm(dir, {recursive: true, force: true});
+});

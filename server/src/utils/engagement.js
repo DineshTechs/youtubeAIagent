@@ -36,11 +36,30 @@ export function motionFilter(index, {width, height, fps, duration}) {
 
 // What to show as on-screen hook text: the hook's first sentence if short, else the title.
 const firstSentence = t => (String(t || '').replace(/\s+/g, ' ').trim().match(/^.+?[.!?।]["”’']?(?=\s|$)/u)?.[0] || String(t || '').replace(/\s+/g, ' ').trim());
-export function onScreenHook({hook, title} = {}, max = 70) {
+// When captions are on, the spoken opening is already on screen as a caption, so the
+// title card must say something else (usually the video title); otherwise viewers see
+// the same line twice. Returns '' when every candidate repeats the spoken opening.
+const wordsOf = t => String(t || '').toLowerCase().normalize('NFC').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+export function repeatsSpoken(text, spoken) {
+  const a = wordsOf(text), b = new Set(wordsOf(spoken));
+  if (!a.length || !b.size) return false;
+  return a.filter(w => b.has(w)).length / a.length >= 0.6;
+}
+export function onScreenHook({hook, title, spoken = '', captionsOn = false} = {}, max = 70) {
   const shorten = t => { const s = String(t || '').trim(); if (s.length <= max) return s; const cut = s.slice(0, max); return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 15)).trim()}…`; };
   const h = firstSentence(hook);
+  const t = String(title || '').replace(/#[^\s#]+/gu, ' ').replace(/\s*[|•]\s*$/u, '').replace(/\s+/g, ' ').trim();
+  const opening = String(spoken || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  const ok = x => x && !(captionsOn && opening && repeatsSpoken(x, opening));
+  if (captionsOn) {
+    // Title first: it is not spoken, so it adds information instead of repeating it.
+    if (ok(t) && t.length <= max) return t;
+    if (ok(h) && h.length <= max) return h;
+    if (ok(t)) return shorten(t);
+    if (ok(h)) return shorten(h);
+    return '';
+  }
   if (h && h.length <= max) return h;
-  const t = String(title || '').replace(/\s+/g, ' ').trim();
   if (t && t.length <= max) return t;
   return shorten(h || t);
 }

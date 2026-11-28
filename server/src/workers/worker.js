@@ -20,7 +20,8 @@ import {narrationLooksCut,minSpeechSeconds} from '../utils/audioTiming.js';
 import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
-import {applyOpeningHook,chooseHook} from '../utils/openingRetention.js';
+import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
+import {imageFingerprint,fingerprintDistance,NEAR_DUPLICATE_DISTANCE,variationPrompt} from '../utils/imageSimilarity.js';
 import {spawn} from 'node:child_process';
 import ffmpegStatic from 'ffmpeg-static';
 import {optimizeForGeneration} from '../services/youtubeSkills/index.js';
@@ -399,6 +400,22 @@ async function processJob(job){
           // Never mark the stage complete until the physical file exists and passes
           // the image signature/size validation.
           let normalized=await normalizeSceneImage(p);
+          // Same picture as an earlier scene? Make it once more with a different camera set-up.
+          if(expectedMode==='real'&&!useMockImages&&sceneFiles.length){
+            try{
+              const closest=async()=>{const fp=await imageFingerprint(p);let best={d:Infinity,scene:0};for(let k=0;k<sceneFiles.length;k++){const d=fingerprintDistance(fp,await imageFingerprint(sceneFiles[k]).catch(()=>null));if(d<best.d)best={d,scene:k+1};}return best;};
+              const near=await closest();
+              if(near.d<=NEAR_DUPLICATE_DISTANCE){
+                await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: the picture looks the same as scene ${near.scene}. Making it again with a different camera angle.`}}});
+                const varied=variationPrompt(usedPrompt,i);
+                const again=await generateImage(varied,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+                if(again&&path.resolve(String(again))!==path.resolve(p))await fs.copyFile(String(again),p);
+                usedPrompt=varied;normalized=await normalizeSceneImage(p);
+                const after=await closest();
+                if(after.d<=NEAR_DUPLICATE_DISTANCE)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: the new picture still looks like scene ${after.scene}. Check it in the scene list and use Regenerate if needed.`}}});
+              }
+            }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: same-picture check skipped (${e.message}).`}}});}
+          }
           // V1.4.2: OCR quality gate. Always reject recognizable internal workflow
           // instructions; optionally reject any substantial readable text in strict mode.
           let imageTextQa={checked:false,suspicious:false,reason:'not_checked'};
@@ -488,6 +505,8 @@ async function processJob(job){
     await updateJob(jobId,61,'VOICE','Generating narration.');
     await traceStage(jobId,'VOICE_GENERATION',{sceneCount:story.scenes.length,narrationChars:story.scenes.map(s=>s.narration).join(' ').length,language:series.language||'English',outputPath:audio,sceneOutputDir:sceneAudioDir},async()=>{
       const speechLanguage=channelProfile?.narration?.language||series.language||'English';
+      // Older stories may still say the opening line twice; say it once.
+      if(story.scenes?.[0]?.narration){const once=removeRepeatedOpening(story.scenes[0].narration);if(once.removed){story.scenes[0].narration=once.text;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene 1: the opening line was written twice; the repeat (“${once.removed.slice(0,80)}”) is spoken only once.`}}});}}
       // Narration priority: the whole video is spoken by ONE provider. If the main one
       // fails, the next provider re-records every scene (never a mix of voices).
       const ttsChain=mediaSettings.mockMode?[{id:'mock',name:'Mock'}]:await mediaChain('tts');
@@ -582,7 +601,7 @@ async function processJob(job){
     try{
       const total=sceneDurations.reduce((a,b)=>a+Number(b||0),0);
       const ass=overlayAss({width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fontName:captionFont(aiMedia.video?.subtitleFontName||'Nirmala UI'),captionsAt:profileSubtitles.position,total,
-        hookText:eng.hookTitle?onScreenHook({hook:story.hook,title:story.title}):'',hookEnd:Math.min(3.2,Number(sceneDurations[0]||3)-0.1),
+        hookText:eng.hookTitle?onScreenHook({hook:story.hook,title:story.title,spoken:story.scenes?.[0]?.narration||'',captionsOn:aiMedia.video?.subtitlesEnabled!==false}):'',hookEnd:Math.min(3.2,Number(sceneDurations[0]||3)-0.1),
         ctaText:eng.endCta?(eng.ctaText||defaultCta(channelProfile?.narration?.language||series?.language||'')):''});
       if(ass){overlaysFile=path.join(base,'overlays.ass');await fs.writeFile(overlaysFile,ass,'utf8');}
     }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Engagement text overlay skipped: ${e.message}`}}});}
