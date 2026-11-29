@@ -98,7 +98,7 @@ const schema = new mongoose.Schema({
       learnFromAnalytics: { type: Boolean, default: true },
       twoShots: { type: Boolean, default: true },
       music: { type: Boolean, default: true },
-      musicVolume: { type: Number, default: 12, min: 0, max: 40 },
+      musicVolume: { type: Number, default: 25, min: 0, max: 40 },
       sfx: { type: Boolean, default: true },
       wordCaptions: { type: Boolean, default: true },
       brandColor: { type: String, default: '#E60033' }

@@ -21,6 +21,7 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
+import {scriptShape} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
@@ -165,7 +166,22 @@ async function processJob(job){
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:chosen.topic?`Topic (${chosen.source}${chosen.idea?.trend?`, trend "${chosen.idea.trend}"`:''}): ${chosen.topic}`:`Topic chosen by the AI. ${chosen.note||''}`,level:'info'}}});
       }
       const generationTopic=chosen.topic||null;
-      const storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||engStory.targetSeconds||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
+      let storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||engStory.targetSeconds||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
+      // Too thin a script (a 3-word scene, far too few words for the length, a repeated
+      // sentence) is written once more with the problems spelled out.
+      {
+        const target=job.payload?.durationSec||engStory.targetSeconds||55;
+        const shape=scriptShape(storyData,{targetSeconds:target,language:channelProfile.language});
+        if(!shape.ok){
+          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Script is too thin (${shape.problems.join('; ')}). Writing it once more.`}}});
+          try{
+            const again=await aiProvider.generateStory({series,channelProfile:{...channelProfile,scriptFeedback:shape.problems},characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:target,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description});
+            const shape2=scriptShape(again,{targetSeconds:target,language:channelProfile.language});
+            if(again?.scenes?.length&&shape2.problems.length<shape.problems.length+(shape2.ok?1:0)){storyData=again;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:shape2.ok?'info':'warning',message:shape2.ok?`Rewritten script is fine (${shape2.words} words).`:`Rewritten script is better but still: ${shape2.problems.join('; ')}.`}}});}
+            else await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`The rewrite was not better; keeping the first script. The narration check will review it.`}}});
+          }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Could not rewrite the script (${e.message}); keeping the first one.`}}});}
+        }
+      }
       // Move to the next queued topic only once the script exists, so a failed attempt keeps its topic.
       if(chosen.advanceQueue){const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(Number(series.topicCursor||0)+1)%Math.max(1,n)}});}
       await assertNotCancelled(jobId,null);
@@ -691,7 +707,7 @@ async function processJob(job){
     if(eng.music){
       try{const track=await pickTrack(storyMood(story),String(video._id));
         if(track){musicFile=track.path;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Background music: ${track.name} (${track.mood}${track.exactMood?'':`; no track for mood “${storyMood(story)}”`}).`}}});}
-        else await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'No background music: add tracks in Settings → Video output → Background music.'}}});
+        else await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'No background music: your own tracks can be added in Settings → Music & sound.'}}});
       }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Background music skipped: ${e.message}`}}});}
     }
     try{

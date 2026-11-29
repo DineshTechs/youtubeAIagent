@@ -478,3 +478,15 @@ button.small{padding:5px 10px;font-size:12.5px}
 .table td.small{max-width:320px;color:var(--muted)}
 .formGrid .row.wide{grid-column:1/-1;gap:8px}
 small.bad{color:var(--bad);display:block;margin-top:4px}
+input[type=color]{width:46px;height:38px;padding:2px;flex:0 0 auto;cursor:pointer}
+/* Create page: compact composer, job steps/log as tabs */
+.linkBtn{background:none;border:0;padding:0;color:var(--muted);font-weight:500;font-size:12.5px;cursor:pointer;margin:0 0 8px}
+.linkBtn:hover{background:none;color:var(--text);text-decoration:underline}
+.fieldLabel{display:block;font-weight:600;font-size:13px;margin:10px 0 6px}
+.segTabs{display:flex;gap:6px;align-items:center;margin:12px 0 8px;flex-wrap:wrap}
+.segTabs button[role=tab]{background:var(--surface3);color:var(--muted);border:1px solid var(--border2);padding:6px 12px;font-size:12.5px}
+.segTabs button[role=tab].active{background:var(--accentSoft);color:var(--text);border-color:var(--accent)}
+.segTabs .ghost.small{margin-left:auto}
+.log.tall{max-height:min(52vh,460px)}
+.createMain .generateBar{margin-top:12px}
+.jobFailed{align-items:flex-start}.jobFailed small{margin-top:4px;word-break:break-word}

@@ -195,11 +195,13 @@ export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurat
   let finalAudio=combinedAudio, audioExtras={music:null,sfx:false};
   const wantMusic=Boolean(engagement.music&&musicFile&&isUsableFile(musicFile));
   const wantSfx=Boolean(engagement.sfx&&sfxDir);
-  if(wantMusic||wantSfx){
+  // Always mixed: also brings the whole soundtrack to YouTube's loudness (-14 LUFS);
+  // narration-only videos used to come out at about -22 LUFS, i.e. quiet on phones.
+  {
     try{
       const sfx=wantSfx?await ensureSfx(sfxDir):null;
       const mixed=path.join(outDir,'narration-mix.m4a');
-      await mixAudio({narration:combinedAudio,music:wantMusic?musicFile:null,musicVolume:(Number(engagement.musicVolume??12))/100,sfx,durations,output:mixed,shouldCancel});
+      await mixAudio({narration:combinedAudio,music:wantMusic?musicFile:null,musicVolume:(Number(engagement.musicVolume??25))/100,sfx,durations,output:mixed,shouldCancel});
       finalAudio=mixed;audioExtras={music:wantMusic?path.basename(musicFile):null,sfx:Boolean(sfx)};
     }catch(e){if(String(e?.message||'').includes('cancel'))throw e;audioExtras={music:null,sfx:false,error:e.message};}
   }
@@ -267,9 +269,10 @@ export async function mixAudio({narration,music=null,musicVolume=0.12,sfx=null,d
   let idx=1;
   if(music){
     args.push('-stream_loop','-1','-i',music);
-    const v=Math.max(0,Math.min(0.6,Number(musicVolume)||0.12));
+    const v=Math.max(0,Math.min(0.6,Number(musicVolume)||0.25));
     parts.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${T.toFixed(3)},asetpts=N/SR/TB,volume=${v.toFixed(3)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0,T-1.5).toFixed(3)}:d=1.5[bed]`);
-    parts.push('[bed][key]sidechaincompress=threshold=0.02:ratio=5:attack=15:release=350[duck]');
+    // Gentle dip under the voice (about 6 dB), so the music stays audible between sentences.
+    parts.push('[bed][key]sidechaincompress=threshold=0.05:ratio=3:attack=20:release=250[duck]');
     mixIn.push('[duck]');idx++;
   }else parts.push('[key]anullsink');
   if(sfx?.whoosh&&changes.length){
@@ -283,7 +286,7 @@ export async function mixAudio({narration,music=null,musicVolume=0.12,sfx=null,d
     args.push('-i',sfx.hit);
     parts.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${Math.round(hitAt*1000)}:all=1[hd]`);mixIn.push('[hd]');idx++;
   }
-  parts.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0:dropout_transition=0,alimiter=limit=0.95[out]`);
+  parts.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0:dropout_transition=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,alimiter=limit=0.95[out]`);
   args.push('-filter_complex',parts.join(';'),'-map','[out]','-c:a','aac','-b:a','160k','-t',T.toFixed(3),output);
   await run(ffmpegPath,args,{shouldCancel});
   return output;

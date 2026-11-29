@@ -58,6 +58,11 @@ export function applyOpeningHook(story, language = 'English') {
   const alreadyIncluded = Boolean(normalizedNarration) && (normalizedNarration.includes(normalizedHook)
     || normalizedHook.includes(normalizedNarration));
 
+  // Scene 1 is only a fragment of the hook (e.g. "मुसीबत में दोस्त" for "मुसीबत में दोस्त
+  // की परीक्षा होती है"): say the full hook instead of the fragment.
+  if (normalizedNarration && normalizedHook.includes(normalizedNarration) && normalizedNarration.length < normalizedHook.length) {
+    firstScene.narration = hook;
+  }
   if (!alreadyIncluded) {
     firstScene.narration = narration
       ? `${hook}${/[.!?।]$/u.test(hook) ? ' ' : '. '}${narration}`

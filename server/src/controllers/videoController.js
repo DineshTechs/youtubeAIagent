@@ -47,6 +47,25 @@ export async function getVideo(req,res,next){try{
 // Skip / un-skip: a skipped video stays as it is (you can still open, fix or approve it),
 // but Autopilot no longer waits for it before making the next video.
 const SKIPPABLE=['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED'];
+// "Make again": a completely new video (new script, pictures and voice) on the same
+// topic and profile. The old one is skipped, so it is not published or waited for;
+// delete it yourself if you no longer want it.
+const REMAKEABLE=['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED','FAILED','CANCELLED','NEEDS_ATTENTION'];
+export async function remakeVideo(req,res,next){try{
+  const v=await Video.findById(req.params.id).populate('storyId').lean();
+  if(!v)return res.status(404).json({error:'Video not found'});
+  if(!REMAKEABLE.includes(v.status))return res.status(409).json({error:`A ${String(v.status).toLowerCase().replace(/_/g,' ')} video cannot be made again.`});
+  const running=await GenerationJob.findOne({videoId:v._id,status:{$in:['QUEUED','RUNNING']}}).select('_id').lean();
+  if(running)return res.status(409).json({error:'This video is still being made.'});
+  const series=await Series.findOne({_id:v.seriesId||v.storyId?.seriesId,archived:{$ne:true}});
+  if(!series)return res.status(400).json({error:'The channel profile of this video no longer exists.'});
+  const topic=String(req.body?.topic||v.storyId?.topic||v.title||'').trim();
+  const {queueFromProfile}=await import('./agentController.js');
+  const {job,channelProfile}=await queueFromProfile(series,topic);
+  if(SKIPPABLE.includes(v.status))await Video.updateOne({_id:v._id},{$set:{skippedAt:new Date()},$push:{statusHistory:{status:v.status,message:'Replaced: a new version is being made ("Make again").',attempt:0,source:'VIDEO'}}});
+  notify('queued',{title:'New version',topic:topic||'Chosen by AI',profileId:String(series._id),profileName:series.name,durationSec:channelProfile.content.durationSec});
+  res.status(202).json({jobId:job._id,_id:job._id,status:job.status,topic,replaced:String(v._id)});
+}catch(e){next(e);}}
 export async function skipVideo(req,res,next){try{
   const v=await Video.findById(req.params.id).select('status skippedAt').lean();
   if(!v)return res.status(404).json({error:'Video not found'});

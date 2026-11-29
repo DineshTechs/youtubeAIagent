@@ -1,5 +1,5 @@
 import {Router} from 'express';
-import {listVideos,getVideo,approveVideo,retryVideo,cancelVideo,deleteVideo,getVideoStats,regenerateScene,rerenderVideo,markVisualReview,rerunVideoQa,editScene,confirmRender,rebuildImages,skipVideo,unskipVideo} from '../controllers/videoController.js';
+import {remakeVideo,listVideos,getVideo,approveVideo,retryVideo,cancelVideo,deleteVideo,getVideoStats,regenerateScene,rerenderVideo,markVisualReview,rerunVideoQa,editScene,confirmRender,rebuildImages,skipVideo,unskipVideo} from '../controllers/videoController.js';
 const r=Router();
 r.get('/stats',getVideoStats);
 r.get('/',listVideos);
@@ -15,6 +15,7 @@ r.post('/:id/scenes/:sceneNumber/edit',editScene);
 r.post('/:id/render',confirmRender);
 r.post('/:id/rebuild-images',rebuildImages);
 r.post('/:id/retry',retryVideo);
+r.post('/:id/remake',remakeVideo);
 r.post('/:id/cancel',cancelVideo);
 r.delete('/:id',deleteVideo);
 export default r;

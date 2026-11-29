@@ -14,7 +14,7 @@ export const ENGAGEMENT_DEFAULTS = {
   // Story writing
   strongHook: true, loopEnding: true, targetSeconds: 40, storyParts: 1, learnFromAnalytics: true,
   // Pictures, sound and captions
-  twoShots: true, music: true, musicVolume: 12, sfx: true, wordCaptions: true,
+  twoShots: true, music: true, musicVolume: 25, sfx: true, wordCaptions: true,
   // Channel look
   brandColor: '#E60033'
 };

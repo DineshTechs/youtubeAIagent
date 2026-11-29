@@ -53,6 +53,7 @@ export function characterDirectives(characters = []) {
       if (c.narration === 'first') out.push(`Narrate in the first person as ${c.name} speaking directly to the viewer (e.g. "मैं…" / "I…"); keep this voice in every scene.`);
       else if (c.narration === 'third') out.push(`Narrate in the third person about ${c.name}.`);
       if (c.voiceProfile) out.push(`${c.name}'s way of speaking: ${clean(c.voiceProfile, 200)}.`);
+      if (c.closingLine) out.push(`Do not write the sign-off "${clean(c.closingLine, 120)}" or anything like it; it is added automatically after the last sentence.`);
     } else {
       out.push(`Recurring supporting character: ${who}; include only when it fits the story.`);
     }
@@ -69,7 +70,8 @@ export function ensureClosingLine(story, characters = []) {
   const last = scenes[scenes.length - 1];
   const line = clean(main.closingLine, CHARACTER_LIMITS.closingLine);
   const norm = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
-  if (norm(last.narration).includes(norm(line))) return {added: false};
+  // Already said anywhere in the story (the writer often ends with it on its own)?
+  if (scenes.some(s => norm(s?.narration).includes(norm(line)))) return {added: false};
   const text = String(last.narration || '').trim();
   last.narration = text ? `${text}${/[.!?।]$/u.test(text) ? ' ' : '। '}${line}` : line;
   return {added: true, line};

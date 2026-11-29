@@ -38,7 +38,7 @@ function defaults() {
       mockMode: env.mediaMock,
       pollinationsSafe: String(env.pollinationsSafe).toLowerCase() === 'true'
     },
-    video: { width: 1080, height: 1920, fps: 30, imageFit: 'contain-blur', subtitlesEnabled: true, subtitleFontSize: 38, subtitleMarginV: 85, subtitleFontName: 'Nirmala UI', subtitlePosition: 'bottom', subtitleOffsetPct: 7, engagement: { motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: '', strongHook: true, loopEnding: true, targetSeconds: 40, storyParts: 1, learnFromAnalytics: true, twoShots: true, music: true, musicVolume: 12, sfx: true, wordCaptions: true, brandColor: '#E60033' } },
+    video: { width: 1080, height: 1920, fps: 30, imageFit: 'contain-blur', subtitlesEnabled: true, subtitleFontSize: 38, subtitleMarginV: 85, subtitleFontName: 'Nirmala UI', subtitlePosition: 'bottom', subtitleOffsetPct: 7, engagement: { motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: '', strongHook: true, loopEnding: true, targetSeconds: 40, storyParts: 1, learnFromAnalytics: true, twoShots: true, music: true, musicVolume: 25, sfx: true, wordCaptions: true, brandColor: '#E60033' } },
     quality: { ocrMaxRetries: 2 },
     retention: { autoDeleteEnabled: true, days: 30 },
     visualDirector: { enabled: true, realism: true, continuity: true, eyeCatching: true, avoidTextInImages: true }

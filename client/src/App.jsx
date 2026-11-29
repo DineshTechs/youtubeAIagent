@@ -3,7 +3,9 @@ import {redactDeep,redactText,safeFileStem} from './redact.js';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
 const DEV_UI=typeof window!=='undefined'&&/^517\d$/.test(window.location.port||'');
-const API=(import.meta.env?.VITE_API_URL)||(DEV_UI?'http://127.0.0.1:4000/api':'/api');
+// Local dashboard (npm run dev, :5173) reaches the backend through Vite's proxy (see
+// vite.config.js), so the login cookie belongs to the same site and sign-in works.
+const API=(import.meta.env?.VITE_API_URL)||'/api';
 const STORAGE=API.replace(/\/api$/,'');
 const VIDEO_STATUSES=['ALL','PLANNED','SCRIPT_GENERATED','SCRIPT_QA','ASSETS_GENERATING','VIDEO_RENDERING','VIDEO_QA','SCENE_REVIEW','AWAITING_APPROVAL','APPROVED','UPLOADING','SCHEDULED','PUBLISHED','FAILED','CANCELLED'];
 function pct(job){return Math.max(0,Math.min(100,job?.progress||0));}
@@ -396,6 +398,13 @@ function timeAgo(d){if(!d)return '—';const s=Math.max(0,(Date.now()-new Date(d
 function Toggle({checked,onChange,label:text,hint,disabled}){return <label className={`toggle${disabled?' disabled':''}`}><input type="checkbox" checked={!!checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/><span className="toggleTrack"><i/></span><span className="toggleText"><b>{text}</b>{hint&&<small>{hint}</small>}</span></label>;}
 function Field({label:text,hint,children,wide}){return <label className={`field ${wide?'wide':''}`}><span>{text}</span>{children}{hint&&<small className="fieldHint">{hint}</small>}</label>;}
 function StatusPill({status}){return <span className={`pill status-${String(status||'').toLowerCase()}`}>{label(status)}</span>;}
+// Live log: newest line at the bottom and kept in view, unless you scrolled up to read.
+function JobLog({logs}){
+ const ref=useRef(null),stick=useRef(true);const list=(logs||[]).slice(-80);
+ useEffect(()=>{const el=ref.current;if(el&&stick.current)el.scrollTop=el.scrollHeight;},[list.length]);
+ return <div className="log tall" ref={ref} onScroll={e=>{const el=e.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<40;}}>{list.length?list.map((x,i)=><div key={i} className={`logLine ${x.level||''}`}><em>{x.at?new Date(x.at).toLocaleTimeString():''}</em><span>{x.message}</span></div>):<span className="muted">No log lines yet.</span>}</div>;
+}
+
 // Recurring characters of a channel profile (e.g. Chanakya). Saved straight away, not
 // with the profile's Save button.
 const EMPTY_CHARACTER={name:'',aliases:'',appearance:'',personality:'',voiceProfile:'',closingLine:'',role:'main',presence:'always',narration:'third',active:true};
@@ -440,7 +449,7 @@ function RecurringCharacters({apiJson,seriesId}){
  </div>;
 }
 
-// Background music library (Settings → Video output). Tracks are stored on the server in
+// Background music library (Settings → Music & sound). Tracks are stored on the server in
 // storage/music/<mood>/ and picked by each story's mood.
 const MUSIC_MOODS=['suspense','emotional','inspiring','devotional','happy','calm','epic','mystery','any'];
 function MusicLibrary({apiJson,disabled}){
@@ -492,7 +501,7 @@ function ProfileChips({form}){
   return <div className="profileChips">{items.map(([k,v])=><div key={k} className="chip"><small>{k}</small><b title={v}>{v||'—'}</b></div>)}</div>;
 }
 
-function VideoRow({v,onOpen,onApprove,onCancel,onRetry,onDelete,onRender,compact}){
+function VideoRow({v,onOpen,onApprove,onCancel,onRetry,onRemake,onDelete,onRender,compact}){
   const j=v.latestJob;const active=isActive(j);const thumb=thumbUrl(v);
   return <article className={`videoRow ${compact?'compact':''}`}>
     <button className="thumb" onClick={()=>onOpen(v._id)} aria-label={`Open ${v.title}`}>{thumb?<img src={thumb} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display='none'}}/>:<span>{(v.title||'?').slice(0,1)}</span>}</button>
@@ -511,6 +520,7 @@ function VideoRow({v,onOpen,onApprove,onCancel,onRetry,onDelete,onRender,compact
       {v.status==='APPROVED'&&!compact&&<button onClick={()=>onOpen(v._id,'youtube')}>Upload</button>}
       {active&&(j?.cancelRequested?<button className="danger" disabled>Stopping…</button>:<button className="danger" onClick={()=>onCancel(v._id)}>Cancel</button>)}
       {['FAILED','CANCELLED'].includes(v.status)&&!active&&<button onClick={()=>onRetry(v._id)}>Continue</button>}
+      {['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED','FAILED','CANCELLED','NEEDS_ATTENTION'].includes(v.status)&&!active&&onRemake&&!compact&&<button className="ghost" onClick={()=>onRemake(v)} title="New script, pictures and narration on the same topic">Make again</button>}
       {!compact&&<button className="danger ghost" onClick={()=>onDelete(v._id)}>Delete</button>}
     </div>
   </article>;
@@ -647,6 +657,7 @@ function App(){
  const [testResults,setTestResults]=useState({}),[imageEdit,setImageEdit]=useState(null),[ttsEdit,setTtsEdit]=useState(null);
  const [textKeyProvider,setTextKeyProvider]=useState('openrouter'),[textKeyForm,setTextKeyForm]=useState({key:'',accountId:'',baseUrl:'',model:''});
  const [ttsKeyForm,setTtsKeyForm]=useState({key:'',region:'',url:'',tool:'',enhance:false}),[ttsVoiceList,setTtsVoiceList]=useState(null),[keyProvider,setKeyProvider]=useState('aiawaaz'),[ttsVoiceMsg,setTtsVoiceMsg]=useState('');
+ const [createDetails,setCreateDetails]=useState(false),[ideasOpen,setIdeasOpen]=useState(false),[jobView,setJobView]=useState('steps');
  const [profileSection,setProfileSection]=useState('channel'),[ytForm,setYtForm]=useState({clientId:'',clientSecret:'',redirectUri:'',publishEnabled:false}),[ytMsg,setYtMsg]=useState(''),[ytBusy,setYtBusy]=useState(false);
  const [seriesLoaded,setSeriesLoaded]=useState(false),[aiError,setAiError]=useState('');
  const [channelUrl,setChannelUrl]=useState(''),[researchBusy,setResearchBusy]=useState(false),[researchMsg,setResearchMsg]=useState(''),[topicInput,setTopicInput]=useState(''),[pendingResearch,setPendingResearch]=useState(null);
@@ -757,6 +768,7 @@ function App(){
  async function poll(id,networkFailures=0){pollingRef.current=String(id);try{const j=await apiJson(`/agent/status/${id}`,{},1);setJob(j);if(['COMPLETED','FAILED','CANCELLED'].includes(j.status)){pollingRef.current=null;setBusy(false);setQaBusy(false);await refresh();await refreshStats();return;}setTimeout(()=>poll(id,0),1200);}catch(e){if(networkFailures<5){setBackendStatus('offline');setTimeout(()=>poll(id,networkFailures+1),1500);return;}pollingRef.current=null;setError(`Job status unavailable: ${e.message}`);setBusy(false);setQaBusy(false)}}
  async function setSkipped(id,skip){if(skip&&!window.confirm('Skip this video? It stays as it is (you can still fix or approve it later), but Autopilot no longer waits for it and makes the next video at the next time.'))return;try{await apiJson(`/videos/${id}/${skip?'skip':'unskip'}`,{method:'POST'},0);setError('');await refresh();if(selected?._id===id)await openVideo(id,detailTab);}catch(e){setError(`${skip?'Skip':'Undo skip'} failed: ${e.message}`)}}
  async function approve(id){try{await apiJson(`/videos/${id}/approve`,{method:'POST'});setError('');await refresh();await refreshStats();if(selected?._id===id)await openVideo(id,detailTab);}catch(e){setError(`Approve failed: ${e.message}`)}}
+ async function remakeVideo(v){const topic=v?.storyId?.topic||v?.title||'';if(!window.confirm(`Make this video again from scratch?\n\nA new script, new pictures and new narration are made on the same topic${topic?` (“${String(topic).slice(0,80)}”)`:''} with the current profile and settings. This video is skipped (not published); you can delete it afterwards.`))return;setError('');setBusy(true);try{const j=await apiJson(`/videos/${v._id}/remake`,{method:'POST'},0);setSelected(null);setJob({_id:j.jobId,status:j.status,logs:[]});setNotice('Making a new version of the video.');setTab('create');await refresh();await refreshStats();poll(j.jobId);}catch(e){setBusy(false);setError(`Make again failed: ${e.message}`)}}
  async function retryVideo(id){setError('');setBusy(true);try{const j=await apiJson(`/videos/${id}/retry`,{method:'POST'},2);setSelected(null);setJob(j);setTab('create');await refresh();await refreshStats();poll(j.jobId);}catch(e){setBusy(false);setError(`Continue failed: ${e.message}`)}}
  async function renderVideo(id){if(!window.confirm('Render the video with the changed scene now?'))return;try{const j=await apiJson(`/videos/${id}/render`,{method:'POST'},0);setError('');setSelected(null);setJob(j);setBusy(true);setTab('create');await refresh();await refreshStats();poll(j.jobId);}catch(e){setError(`Render failed: ${e.message}`)}}
  async function cancelVideo(id){try{await apiJson(`/videos/${id}/cancel`,{method:'POST'});setError('');await refresh();await refreshStats();}catch(e){setError(`Cancel failed: ${e.message}`)}}
@@ -769,7 +781,10 @@ function App(){
  async function rerenderOnly(){if(!selected?._id)return;setQaBusy(true);try{const j=await apiJson(`/videos/${selected._id}/rerender`,{method:'POST'});setError('');setSelected(null);setBusy(true);setJob(j);setTab('create');poll(j.jobId);}catch(e){setError(`Re-render failed: ${e.message}`);setQaBusy(false)}}
  async function saveVisualReview(){if(!selected?._id)return;try{await apiJson(`/videos/${selected._id}/visual-review`,json('POST',visualChecks));await refreshSelected();}catch(e){setError(`Visual review not saved: ${e.message}`)}}
 
- useEffect(()=>{checkBackend();refresh();refreshStats();refreshActive();loadAI();loadSeries(true);},[]);
+ // After a reload, show the last job again (also one that failed before it had a video).
+ async function loadLatestJob(){try{const j=await apiJson('/agent/latest',{},0);if(j&&j._id)setJob(cur=>cur||j);}catch{}}
+ async function retryJob(j){setError('');setBusy(true);try{const vid=j.videoId?._id||j.videoId;if(vid){await retryVideo(String(vid));return;}const r=await apiJson(`/agent/retry/${j._id}`,{method:'POST'},0);setJob({_id:r.jobId,status:r.status,logs:[]});setNotice('Trying again.');poll(r.jobId);}catch(e){setBusy(false);setError(`Try again failed: ${e.message}`)}}
+ useEffect(()=>{checkBackend();refresh();refreshStats();refreshActive();loadAI();loadSeries(true);loadLatestJob();},[]);
  // Poll videos/stats, and keep retrying settings/profiles until they have loaded
  // (they used to load only once, so a backend restart left Settings stuck on "Loading").
  const aiRef=useRef(null),seriesLoadedRef=useRef(false);aiRef.current=ai;seriesLoadedRef.current=seriesLoaded;
@@ -855,7 +870,7 @@ function App(){
  useEffect(()=>{setTtsKeyForm({key:'',region:ai?.media?.ttsKeys?.azure?.region||'',url:ai?.media?.ttsKeys?.aiawaaz?.url||'',tool:ai?.media?.ttsKeys?.aiawaaz?.tool||'',enhance:Boolean(ai?.media?.ttsKeys?.aiawaaz?.enhance)});setTtsVoiceList(null);setTtsVoiceMsg('');},[keyProvider,JSON.stringify(ai?.media?.ttsKeys||{})]);
  async function saveTtsKey(clear=false){const p=keyProvider;const body={[p]:clear?{clear:true}:{key:ttsKeyForm.key,...(p==='azure'?{region:ttsKeyForm.region}:{}),...(p==='aiawaaz'?{url:ttsKeyForm.url,tool:ttsKeyForm.tool,enhance:ttsKeyForm.enhance}:{})}};setAiBusy(true);setAiMsg('');try{const j=await apiJson('/ai/tts-keys',json('PUT',body),0);setAi(j);setAiMsg(clear?'Key removed.':'Saved. Use “Test” to check it.');}catch(e){setAiMsg(`Not saved: ${e.message}`)}finally{setAiBusy(false)}}
  async function loadTtsVoices(){setTtsVoiceMsg('Loading…');setTtsVoiceList(null);try{const j=await apiJson(`/ai/tts-voices/${keyProvider}?language=hi`,{},0);setTtsVoiceList(j);setTtsVoiceMsg(keyProvider==='aiawaaz'?`Connected. Speech tool: ${j.ttsTool||'not found'}${j.voices?.length?` · ${j.voices.length} voices`:''}.`:`${(j.voices||[]).length} Hindi voices found.`);}catch(e){setTtsVoiceMsg(e.message)}}
- const rowHandlers={onRender:renderVideo,onOpen:(id,t)=>openVideo(id,t),onApprove:approve,onCancel:cancelVideo,onRetry:retryVideo,onDelete:deleteVideo};
+ const rowHandlers={onRender:renderVideo,onOpen:(id,t)=>openVideo(id,t),onApprove:approve,onCancel:cancelVideo,onRetry:retryVideo,onRemake:remakeVideo,onDelete:deleteVideo};
  const byProfile=stats?.byProfile||{};
  // Profile filter chips: every saved profile, plus archived/deleted profiles that still have videos.
  const profileChips=[{id:'ALL',name:'All profiles',total:counts.total||0},...seriesList.map(x=>({id:String(x._id),name:x.name,total:byProfile[String(x._id)]?.total||0})),...Object.entries(byProfile).filter(([id])=>id!=='none'&&!seriesList.some(x=>String(x._id)===id)).map(([id,r])=>({id,name:r.name,total:r.total,archived:true})),...(byProfile.none?[{id:'none',name:'No profile',total:byProfile.none.total}]:[])];
@@ -886,30 +901,32 @@ function App(){
 
    {tab==='create'&&<div className="createGrid">
      <div className="createMain">
-      <Card eyebrow="STEP 1" title="Channel profile" actions={<><button className="ghost" onClick={()=>genSeriesId?editProfile(genSeriesId):newProfile()}>{genSeriesId?'Edit profile':'Create profile'}</button></>}>
+      {/* The video being made comes first, so its steps and log are visible without scrolling. */}
+      {job&&<Card eyebrow={['QUEUED','RUNNING'].includes(job.status)?'LIVE':'LAST VIDEO'} title={jobTitle(job)} actions={<b className="bigPct">{pct(job)}%</b>} className="jobCard">
+        <div className={`bar ${['QUEUED','RUNNING'].includes(job.status)?'moving':''}`}><i style={{width:`${Math.max(3,pct(job))}%`}}/></div>
+        {['FAILED','CANCELLED'].includes(job.status)&&<div className="banner error inline jobFailed"><div><b>{job.status==='FAILED'?'This attempt failed':'This attempt was cancelled'}</b>{job.error&&<small>{String(job.error).slice(0,600)}</small>}{/429|quota|allocation|spending cap|rate limit|exceeded/i.test(job.error||'')&&<small>An AI provider's free limit is used up. Try again after it resets, or add another provider / key in Settings → Providers.</small>}</div><button onClick={()=>retryJob(job)} disabled={busy}>{job.videoId?'Continue':'Try again'}</button></div>}
+        <LiveActivity job={job}/>
+        <div className="segTabs" role="tablist">{[['steps','Steps'],['log',`Log (${(job.logs||[]).length})`]].map(([id,name])=><button key={id} role="tab" aria-selected={jobView===id} className={jobView===id?'active':''} onClick={()=>setJobView(id)}>{name}</button>)}{job.videoId&&<button className="ghost small" onClick={()=>openVideo(job.videoId?._id||job.videoId)}>Open video details</button>}</div>
+        {jobView==='steps'?<JobStepProgress job={job}/>:<JobLog logs={job.logs}/>}
+      </Card>}
+      <Card eyebrow="NEW VIDEO" title="Create a video" actions={<button className="ghost" onClick={()=>genSeriesId?editProfile(genSeriesId):newProfile()}>{genSeriesId?'Edit profile':'Create profile'}</button>}>
         {!seriesLoaded?<p className="muted">Loading profiles…</p>:seriesList.length===0?<div className="empty"><p>No channel profile yet. A profile defines language, format, length, hook, tone, visuals and voice for every video.</p><div className="row"><button onClick={newProfile}>Create a profile</button><button className="ghost" onClick={seed}>Use starter profile</button></div></div>:<>
           <div className="profilePicker">{seriesList.map(s=><button key={s._id} className={`profileOption ${String(s._id)===String(genSeriesId)?'selected':''}`} onClick={()=>setGenSeriesId(String(s._id))}><b>{s.name}</b><small>{s.niche||'—'} · {formFromSeries(s).language}</small>{String(s._id)===defaultId&&<em>Default</em>}</button>)}</div>
-          <ProfileChips form={genProfile}/>
-          <p className="muted small">This video uses the <b>saved</b> profile exactly. To change language, format, length or hook, edit the profile.</p>
+          <button className="linkBtn" onClick={()=>setCreateDetails(v=>!v)} aria-expanded={createDetails}>{createDetails?'Hide profile details ▴':'Show profile details ▾'}</button>
+          {createDetails&&<><ProfileChips form={genProfile}/><p className="muted small">This video uses the <b>saved</b> profile exactly. To change language, format, length or hook, edit the profile.</p></>}
           {hindiTtsWarning&&<div className="banner warn inline">This profile is Hindi but the narration provider ({ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider}) is English only. Choose a 🇮🇳 Hindi provider (Azure, Google Cloud, AI Awaaz, Gemini…) in Settings → Providers.</div>}
         </>}
-      </Card>
-      <Card eyebrow="STEP 2" title="Topic (optional)">
-        <textarea className="topicBox" rows="3" value={topicInput} onChange={e=>setTopicInput(e.target.value)} placeholder={`Describe what this video should be about… Leave empty to use the profile's topic source (${({'queue-then-trending':'topic queue, then today\'s trends','trending':'today\'s trends','queue':'topic queue, then AI choice'})[genSeries?.channelProfile?.content?.topicSource||'queue-then-trending']}).`}/>
-        <div className="row wrap"><button className="ghost" disabled={!genSeriesId||trendBusy} onClick={()=>loadTrendIdeas(genSeriesId)}>{trendBusy?'Checking trends…':'✨ Trending topic ideas'}</button></div>
+        <label className="fieldLabel" htmlFor="topicBox">Topic <small className="muted">(optional)</small></label>
+        <textarea id="topicBox" className="topicBox" rows="2" value={topicInput} onChange={e=>setTopicInput(e.target.value)} placeholder={`Describe what this video should be about… Leave empty to use the profile's topic source (${({'queue-then-trending':'topic queue, then today\'s trends','trending':'today\'s trends','queue':'topic queue, then AI choice'})[genSeries?.channelProfile?.content?.topicSource||'queue-then-trending']}).`}/>
+        <div className="row wrap">{(genSeries?.topicIdeas||[]).length>0&&<button className="ghost small" onClick={()=>setIdeasOpen(v=>!v)} aria-expanded={ideasOpen}>💡 Topic ideas ({Math.min(8,(genSeries?.topicIdeas||[]).length)}) {ideasOpen?'▴':'▾'}</button>}<button className="ghost small" disabled={!genSeriesId||trendBusy} onClick={()=>{setIdeasOpen(true);loadTrendIdeas(genSeriesId);}}>{trendBusy?'Checking trends…':'✨ Trending ideas'}</button></div>
+        {ideasOpen&&<>
         {trendMsg&&<div className="banner info inline">{trendMsg}</div>}
         {trendIdeas?.ideas?.length>0&&<div className="trendIdeas">{trendIdeas.ideas.map((t,i)=><button key={i} className="trendIdea" onClick={()=>setTopicInput(t.topic)}><b>{t.topic}</b><small>{t.trend&&t.trend!=='evergreen'?`📈 ${t.trend}`:'🌿 evergreen'}{t.angle?` · ${t.angle}`:''}</small></button>)}<small className="muted">Trends for {trendIdeas.region} from Google Trends{trendIdeas.trends?.youtube?.length?' and YouTube trending':''}. Click one to use it.{trendIdeas.errors?.length?` (${trendIdeas.errors.join('; ')})`:''}</small></div>}
-        {(genSeries?.topicIdeas||[]).length>0&&<div className="topicIdeas"><small className="muted">Ideas from channel research</small><div>{genSeries.topicIdeas.slice(0,8).map((x,i)=><button key={i} className="ghost chipBtn" onClick={()=>setTopicInput(x)}>{x}</button>)}</div></div>}
-        <div className="generateBar"><button className="primaryLg" onClick={generate} disabled={busy||!genSeriesId||backendStatus==='offline'}>{busy?'Generating…':'Generate video'}</button>{busy&&job&&['QUEUED','RUNNING'].includes(job.status)?<button className="ghost liveJump" onClick={()=>document.querySelector('.jobCard')?.scrollIntoView({behavior:'smooth',block:'start'})}><span className="spinner" aria-hidden="true"/>{jobTitle(job)} · {pct(job)}% — see progress ↓</button>:null}<span className="muted small">{genSeries?`${genSeries.name} · ${genProfile.durationSec}s ${genProfile.contentFormat} in ${genProfile.language}`:'Choose a profile first'}</span></div>
+        {(genSeries?.topicIdeas||[]).length>0&&<div className="topicIdeas"><small className="muted">Ideas from channel research</small><div>{genSeries.topicIdeas.slice(0,8).map((x,i)=><button key={i} className="ghost chipBtn" onClick={()=>{setTopicInput(x);setIdeasOpen(false);}}>{x}</button>)}</div></div>}
+        </>}
+        <div className="generateBar"><button className="primaryLg" onClick={generate} disabled={busy||!genSeriesId||backendStatus==='offline'}>{busy?'Generating…':'Generate video'}</button><span className="muted small">{genSeries?`${genSeries.name} · ${genProfile.durationSec}s ${genProfile.contentFormat} in ${genProfile.language}`:'Choose a profile first'}</span></div>
         {notice&&<div className="banner ok inline">{notice}</div>}
       </Card>
-      {job&&<Card eyebrow="LIVE" title={jobTitle(job)} actions={<b className="bigPct">{pct(job)}%</b>} className="jobCard">
-        <div className={`bar ${['QUEUED','RUNNING'].includes(job.status)?'moving':''}`}><i style={{width:`${Math.max(3,pct(job))}%`}}/></div>
-        <LiveActivity job={job}/>
-        <JobStepProgress job={job}/>
-        <div className="log">{(job.logs||[]).slice(-10).map((x,i)=><div key={i} className={`logLine ${x.level||''}`}><em>{x.at?new Date(x.at).toLocaleTimeString():''}</em><span>{x.message}</span></div>)}</div>
-        {job.videoId&&<button className="ghost" onClick={()=>openVideo(job.videoId?._id||job.videoId)}>Open video details</button>}
-      </Card>}
      </div>
      <div className="createSide">
       <div className="statGrid">{statCard('Awaiting approval','AWAITING_APPROVAL','accent')}{statCard('Active jobs','RUNNING')}{statCard('Failed','FAILED','bad')}{statCard('Published','PUBLISHED','good')}</div>
@@ -1127,7 +1144,7 @@ function App(){
    </div>}
 
    {tab==='settings'&&<div className="settingsLayout">
-     <nav className="subNav">{[['providers','Providers'],['output','Video output'],['quality','Image quality & OCR'],['storage','Storage'],['site','Home page'],['advanced','Advanced']].map(([id,name])=><button key={id} className={settingsTab===id?'active':''} onClick={()=>setSettingsTab(id)}>{name}</button>)}</nav>
+     <nav className="subNav">{[['providers','Providers'],['output','Video & captions'],['engagement','Story & engagement'],['sound','Music & sound'],['quality','Image quality & OCR'],['storage','Storage'],['site','Home page'],['advanced','Advanced']].map(([id,name])=><button key={id} className={settingsTab===id?'active':''} onClick={()=>setSettingsTab(id)}>{name}</button>)}</nav>
      <div className="stack">
       {aiMsg&&<div className="banner info">{aiMsg}{aiSavedAt&&<small className="muted"> · {aiSavedAt.toLocaleTimeString()}</small>}</div>}
       {!ai&&(aiError?<div className="banner error"><span>Couldn't load settings: {aiError}. Retrying automatically…</span><button className="ghost" onClick={loadAI}>Retry now</button></div>:<p className="muted">Loading settings…</p>)}
@@ -1205,7 +1222,7 @@ function App(){
         </Card>
         </>}
       </>}
-      {ai&&settingsTab==='output'&&<Card eyebrow="RENDERING" title="Video output" actions={<button onClick={()=>saveAIConfig({video:ai.video},'Video output')} disabled={aiBusy}>Save</button>}>
+      {ai&&settingsTab==='output'&&<Card eyebrow="RENDERING" title="Video & captions" actions={<button onClick={()=>saveAIConfig({video:ai.video},'Video & captions')} disabled={aiBusy}>Save</button>}>
         <div className="formSection"><h4>Frame</h4><div className="formGrid four">
           <Field label="Resolution"><select value={`${ai.video?.width||1080}x${ai.video?.height||1920}`} onChange={e=>{const [w,h]=e.target.value.split('x').map(Number);setAi(x=>({...x,video:{...x.video,width:w,height:h}}))}}>{[...new Set([`${ai.video?.width||1080}x${ai.video?.height||1920}`,'1080x1920','720x1280','1920x1080','1080x1080'])].map(r=><option key={r} value={r}>{r.replace('x',' × ')}</option>)}</select></Field>
           <Field label="Frame rate"><select value={ai.video?.fps||30} onChange={e=>setV('fps',Number(e.target.value))}><option value="24">24 fps</option><option value="30">30 fps</option><option value="60">60 fps</option></select></Field>
@@ -1213,6 +1230,7 @@ function App(){
         </div></div>
         <div className="formSection"><h4>Subtitles</h4>
           <Toggle checked={ai.video?.subtitlesEnabled??true} onChange={v=>setV('subtitlesEnabled',v)} label="Burn subtitles into the video" hint="An SRT file is always generated as well."/>
+          <Toggle checked={ai.video?.engagement?.wordCaptions??true} onChange={v=>setEng('wordCaptions',v)} label="Word-by-word captions" hint="2–3 large words at a time, the spoken word highlighted in yellow. Uses your caption font, position and a larger size."/>
           <div className="formGrid four">
             <Field label="Font" hint="Poppins Medium (built in) works for Hindi everywhere. Nirmala UI / Mangal only exist on Windows: on a Linux server they are replaced by Poppins Medium."><input list="font-presets" value={ai.video?.subtitleFontName||'Nirmala UI'} onChange={e=>setV('subtitleFontName',e.target.value)}/><datalist id="font-presets">{['Poppins Medium','Nirmala UI','Mangal','Arial','Segoe UI','Noto Sans Devanagari'].map(f=><option key={f} value={f}/>)}</datalist></Field>
             <Field label={`Size · ${Number(ai.video?.subtitleFontSize??38)} px`}><input type="range" min="28" max="48" value={Number(ai.video?.subtitleFontSize??38)} onChange={e=>setV('subtitleFontSize',Number(e.target.value))}/></Field>
@@ -1221,6 +1239,9 @@ function App(){
           </div>
           <div className="subPreview"><div className={`phone pos-${ai.video?.subtitlePosition||'bottom'}`} style={{'--off':`${Number(ai.video?.subtitleOffsetPct??7)}%`,'--fs':`${Number(ai.video?.subtitleFontSize??38)/1920*320}px`}}><span style={{fontFamily:`'${ai.video?.subtitleFontName||'Nirmala UI'}', sans-serif`}}>{ai.video?.subtitlesEnabled===false?'(subtitles off)':'क्या आप तैयार हैं? Let’s begin.'}</span></div><small className="muted">Preview (approximate)</small></div>
         </div>
+      </Card>}
+      {ai&&settingsTab==='engagement'&&<Card eyebrow="RETENTION" title="Story & engagement" actions={<button onClick={()=>saveAIConfig({video:ai.video},'Story & engagement')} disabled={aiBusy}>Save</button>}>
+        <p className="muted small">How scripts are written and what is added on screen to keep viewers watching. Applies to every profile.</p>
         <div className="formSection"><h4>Story &amp; hook</h4><div className="toggleGrid">
           <Toggle checked={ai.video?.engagement?.strongHook??true} onChange={v=>setEng('strongHook',v)} label="Stronger opening" hint="Scripts open with a bold statement or the most dramatic moment, not “क्या आप जानते हैं…” / “Did you know”. Several hooks are scored and the best is used."/>
           <Toggle checked={ai.video?.engagement?.loopEnding??true} onChange={v=>setEng('loopEnding',v)} label="Loop ending" hint="The last line leads back into the first, so the video flows into itself when it replays."/>
@@ -1231,10 +1252,9 @@ function App(){
             <Field label="Story parts" hint="1 = single videos. 2–5 = each story is told over that many videos (“Part 1”, “Part 2”…), each ending on a cliffhanger with “Follow for Part 2”."><select value={ai.video?.engagement?.storyParts??1} onChange={e=>setEng('storyParts',Number(e.target.value))}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n===1?'Single videos':`${n} parts`}</option>)}</select></Field>
           </div>
         </div>
-        <div className="formSection"><h4>Pictures &amp; on-screen</h4><div className="toggleGrid">
+        <div className="formSection"><h4>Pictures &amp; on screen</h4><div className="toggleGrid">
           <Toggle checked={ai.video?.engagement?.twoShots??true} onChange={v=>setEng('twoShots',v)} label="Two pictures per scene" hint="Each scene also gets a second picture from another camera angle, so the picture changes every 2–3 seconds. About twice the image generation time and cost."/>
           <Toggle checked={ai.video?.engagement?.motion??true} onChange={v=>setEng('motion',v)} label="Moving pictures" hint="Each picture slowly zooms or pans (a different move each time). Rendering takes a little longer."/>
-          <Toggle checked={ai.video?.engagement?.wordCaptions??true} onChange={v=>setEng('wordCaptions',v)} label="Word-by-word captions" hint="2–3 large words at a time, the spoken word highlighted in yellow. Uses your caption font, position and a larger size."/>
           <Toggle checked={ai.video?.engagement?.hookTitle??true} onChange={v=>setEng('hookTitle',v)} label="Title card at the start" hint="A bold title for the first ~3 seconds, so silent scrollers know why to stay. With captions on it shows the video title, so the spoken line never appears twice."/>
           <Toggle checked={ai.video?.engagement?.progressBar??true} onChange={v=>setEng('progressBar',v)} label="Progress bar" hint="A thin bar at the top fills up as the video plays."/>
           <Toggle checked={ai.video?.engagement?.endCta??true} onChange={v=>setEng('endCta',v)} label="Follow reminder at the end" hint="A short follow message in the last 3 seconds (for multi-part stories: “Follow for Part 2”)."/>
@@ -1245,11 +1265,13 @@ function App(){
           </div>
           <small className="muted">Every video also starts with a short 0.4-second pause before the first word, so the first word is never clipped by the player.</small>
         </div>
+      </Card>}
+      {ai&&settingsTab==='sound'&&<Card eyebrow="AUDIO" title="Music & sound" actions={<button onClick={()=>saveAIConfig({video:ai.video},'Music & sound')} disabled={aiBusy}>Save</button>}>
         <div className="formSection"><h4>Sound</h4><div className="toggleGrid">
           <Toggle checked={ai.video?.engagement?.music??true} onChange={v=>setEng('music',v)} label="Background music" hint="A track from your library that matches the story's mood, quietly under the voice (it dips while the narrator speaks)."/>
           <Toggle checked={ai.video?.engagement?.sfx??true} onChange={v=>setEng('sfx',v)} label="Sound effects" hint="A soft whoosh on scene changes and a low hit when the final scene starts."/>
         </div>
-          <div className="formGrid"><Field label={`Music volume: ${ai.video?.engagement?.musicVolume??12}%`} hint="10–15% sits under the voice; higher competes with it."><input type="range" min={0} max={40} value={ai.video?.engagement?.musicVolume??12} onChange={e=>setEng('musicVolume',Number(e.target.value))} disabled={ai.video?.engagement?.music===false}/></Field></div>
+          <div className="formGrid"><Field label={`Music volume: ${ai.video?.engagement?.musicVolume??25}%`} hint="20–30% sits clearly under the voice; above 35% competes with it. The whole soundtrack is also brought to YouTube loudness."><input type="range" min={0} max={40} value={ai.video?.engagement?.musicVolume??25} onChange={e=>setEng('musicVolume',Number(e.target.value))} disabled={ai.video?.engagement?.music===false}/></Field></div>
         </div>
         <MusicLibrary apiJson={apiJson} disabled={ai.video?.engagement?.music===false}/>
       </Card>}
@@ -1298,7 +1320,7 @@ function App(){
 
   {selected&&<div className="detailOverlay" onClick={()=>setSelected(null)}><div className="detailPanel" role="dialog" aria-label="Video details" onClick={e=>e.stopPropagation()}>
     <div className="detailHead"><div><small className="eyebrow">VIDEO DETAILS</small><h2>{selected.title}</h2><div className="detailMeta"><StatusPill status={selected.status}/>{selected.skippedAt&&['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED'].includes(selected.status)&&<span className="pill run-skipped">Skipped</span>}{selected.profile&&<span className={`profileTag ${selected.profile.archived?'archived':''}`}>{selected.profile.name}</span>}<span>Created {new Date(selected.createdAt).toLocaleString()}</span><span>Updated {new Date(selected.updatedAt).toLocaleString()}</span>{selected.qa?.score!=null&&<span>QA <b>{selected.qa.score}/100</b></span>}</div></div>
-      <div className="row">{['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED'].includes(selected.status)&&(selected.skippedAt?<button className="ghost" onClick={()=>setSkipped(selected._id,false)} title="Autopilot waits for this video again">Undo skip</button>:<button className="ghost" onClick={()=>setSkipped(selected._id,true)} title="Autopilot stops waiting for this video and makes the next one">Skip</button>)}{selected.status==='AWAITING_APPROVAL'&&<button onClick={()=>approve(selected._id)} disabled={!selected.visualReview?.reviewedAt} title={selected.visualReview?.reviewedAt?'':'Complete the visual review first (QA & review tab)'}>Approve</button>}{['FAILED','CANCELLED'].includes(selected.status)&&<button onClick={()=>retryVideo(selected._id)}>Continue</button>}{selected.status==='SCENE_REVIEW'&&<button onClick={()=>renderVideo(selected._id)}>Render video</button>}<button className="danger ghost" onClick={()=>deleteVideo(selected._id)}>Delete</button><button className="ghost" onClick={()=>setSelected(null)} aria-label="Close">✕</button></div>
+      <div className="row">{['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED'].includes(selected.status)&&(selected.skippedAt?<button className="ghost" onClick={()=>setSkipped(selected._id,false)} title="Autopilot waits for this video again">Undo skip</button>:<button className="ghost" onClick={()=>setSkipped(selected._id,true)} title="Autopilot stops waiting for this video and makes the next one">Skip</button>)}{selected.status==='AWAITING_APPROVAL'&&<button onClick={()=>approve(selected._id)} disabled={!selected.visualReview?.reviewedAt} title={selected.visualReview?.reviewedAt?'':'Complete the visual review first (QA & review tab)'}>Approve</button>}{['FAILED','CANCELLED'].includes(selected.status)&&<button onClick={()=>retryVideo(selected._id)}>Continue</button>}{['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED','FAILED','CANCELLED','NEEDS_ATTENTION'].includes(selected.status)&&<button className="ghost" onClick={()=>remakeVideo(selected)} title="New script, pictures and narration on the same topic">Make again</button>}{selected.status==='SCENE_REVIEW'&&<button onClick={()=>renderVideo(selected._id)}>Render video</button>}<button className="danger ghost" onClick={()=>deleteVideo(selected._id)}>Delete</button><button className="ghost" onClick={()=>setSelected(null)} aria-label="Close">✕</button></div>
     </div>
     {selected.error&&<div className="videoError">{selected.error}</div>}
     <div className="detailTabs">{[['overview','Overview'],['qa','QA & review'],['scenes','Scenes'],['youtube','YouTube'],['export','Logs & export'],['pipeline','Pipeline inspector']].map(([id,name])=><button key={id} className={detailTab===id?'active':''} onClick={()=>setDetailTab(id)}>{name}</button>)}</div>

@@ -54,7 +54,8 @@ async function geminiImage(prompt, outFile, options = {}) {
       responseModalities: ['IMAGE'],
       imageConfig: {
         aspectRatio: options.aspectRatio || settings.imageAspectRatio || '9:16',
-        imageSize: options.imageSize || settings.imageSizes?.gemini || settings.imageSize || env.geminiImageSize || '1K'
+        // Gemini takes "1K"/"2K"/"4K"/"512", not pixel sizes like "1024x1536" (OpenAI style).
+        imageSize: [options.imageSize, settings.imageSizes?.gemini, settings.imageSize, env.geminiImageSize].find(v => /^(512p?|1k|2k|4k)$/i.test(String(v || '').trim())) || '1K'
       }
     }
   };

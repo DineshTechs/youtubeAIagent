@@ -57,6 +57,7 @@ export function profileDirectives(profile={}){
   const avoid=Array.isArray(profile?.editorial?.avoidTopics)?profile.editorial.avoidTopics.filter(Boolean):[];
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
   // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).
+  if(Array.isArray(profile?.scriptFeedback)&&profile.scriptFeedback.length)out.push(`The previous draft of this script was rejected because: ${profile.scriptFeedback.join('; ')}. Write every scene as full spoken sentences (no headings or fragments), reach the requested length, and never repeat a sentence.`);
   const ch=characterDirectives(profile?.characters);
   if(ch)out.push(ch);
   const r=retentionDirectives(profile?.retention);

@@ -41,3 +41,25 @@ test('closing line is added once at the end, nothing is removed', () => {
   assert.equal(ensureClosingLine(story, [chanakya]).added, false);
   assert.equal(ensureClosingLine({scenes: [{narration: 'x'}]}, [chandragupta]).added, false);
 });
+
+test('a sign-off already in the script is not added again (the "यही है चाणक्य नीति" twice bug)', async () => {
+  const {scriptShape} = await import('../src/utils/scriptShape.js');
+  const {applyOpeningHook} = await import('../src/utils/openingRetention.js');
+  const story = {hook: 'मुसीबत में दोस्त की परीक्षा होती है', scenes: [
+    {narration: 'मुसीबत में दोस्त'},
+    {narration: 'मैं चाणक्य हूँ और आज मैं आपको एक महत्वपूर्ण बात बताना चाहता हूँ। दोस्ती एक ऐसा रिश्ता है जो जीवन में बहुत महत्वपूर्ण होता है।'},
+    {narration: 'लेकिन क्या आप जानते हैं कि दोस्त की परीक्षा मुसीबत में होती है? जब हम मुसीबत में होते हैं तो हमारे दोस्त कैसे हमारी मदद करते हैं?'},
+    {narration: 'यही है चाणक्य नीति।'},
+    {narration: 'मुसीबत में दोस्त की परीक्षा होती है।'}]};
+  const shape = scriptShape(story, {targetSeconds: 45, language: 'Hindi'});
+  assert.equal(shape.ok, false);
+  assert.ok(shape.problems.some(p => p.includes('scene 1 has only 3 words')), shape.problems.join(' | '));
+  assert.ok(shape.problems.some(p => p.includes('spoken words')));
+  assert.equal(ensureClosingLine(story, [chanakya]).added, false, 'already said in scene 4');
+  applyOpeningHook(story, 'Hindi');
+  assert.equal(story.scenes[0].narration, 'मुसीबत में दोस्त की परीक्षा होती है');
+  assert.match(profileDirectives({characters: [chanakya]}), /Do not write the sign-off/);
+  assert.match(profileDirectives({scriptFeedback: ['scene 1 has only 3 words']}), /previous draft .* rejected because: scene 1 has only 3 words/);
+  const good = {scenes: Array.from({length: 5}, (_, i) => ({narration: `यह दृश्य ${i + 1} है जिसमें चाणक्य एक लंबी और साफ़ बात कहते हैं ताकि सुनने वाला पूरी सीख समझ सके और उसे याद रखे।`}))};
+  assert.equal(scriptShape(good, {targetSeconds: 45, language: 'Hindi'}).ok, true);
+});

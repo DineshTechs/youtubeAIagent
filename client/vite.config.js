@@ -6,5 +6,13 @@ import react from "@vitejs/plugin-react";
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   base: command === "build" ? "/app/" : "/",
-  server: { port: 5173 }
+  // /api and /storage go to the local backend, so the dashboard and the API share one
+  // site: the login cookie is then kept (calling 127.0.0.1:4000 directly lost it).
+  server: {
+    port: 5173,
+    proxy: {
+      "/api": { target: "http://127.0.0.1:4000" },
+      "/storage": { target: "http://127.0.0.1:4000" }
+    }
+  }
 }));
