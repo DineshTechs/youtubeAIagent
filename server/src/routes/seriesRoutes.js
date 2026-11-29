@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { listSeries, createSeries, updateSeries, activateSeries, getSeriesContext, researchSeriesChannel, researchChannel, seedUniverse, deleteSeries } from "../controllers/seriesController.js";
+import { listCharacters, createCharacter, updateCharacter, deleteCharacter } from "../controllers/characterController.js";
 const router=Router();
 router.get("/", listSeries);
 router.post("/", createSeries);
@@ -7,6 +8,10 @@ router.get("/:id/context", getSeriesContext);
 router.put("/:id", updateSeries);
 router.post("/:id/activate", activateSeries);
 router.delete("/:id", deleteSeries);
+router.get("/:id/characters", listCharacters);
+router.post("/:id/characters", createCharacter);
+router.put("/:id/characters/:cid", updateCharacter);
+router.delete("/:id/characters/:cid", deleteCharacter);
 router.post("/research-channel", researchChannel);
 router.post("/:id/research-channel", researchSeriesChannel);
 router.post("/seed", seedUniverse);

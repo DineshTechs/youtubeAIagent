@@ -91,7 +91,30 @@ export function retentionDirectives(r) {
   out.push(`Also return "mood": one of ${MOODS.join(', ')} (for the background music).`);
   return out.join(' ');
 }
+// The script writer names a mood; when it doesn't (or names something unknown) the
+// mood is worked out from the story's words, so every video still gets suitable music.
+const MOOD_WORDS = [
+  ['devotional', /भगवान|ईश्वर|मंदिर|पूजा|भक्ति|प्रभु|शिव|कृष्ण|हनुमान|देवी|माता|गुरु|मंत्र|आरती|\b(god|temple|prayer|devotion|divine|lord|krishna|shiva|hanuman|mantra)\b/iu],
+  ['epic', /युद्ध|सेना|साम्राज्य|विजय|राजा|सम्राट|तलवार|किला|वीर|योद्धा|\b(war|battle|army|empire|king|emperor|sword|fort|warrior|conquer)\b/iu],
+  ['suspense', /डर|खतरा|मौत|हत्या|साज़िश|षड्यंत्र|धोखा|जासूस|भूत|\b(fear|danger|death|murder|conspiracy|betray|spy|ghost|threat)\b/iu],
+  ['mystery', /रहस्य|राज़|गुप्त|अनजान|पहेली|\b(mystery|secret|hidden|unknown|puzzle|riddle)\b/iu],
+  ['emotional', /दुख|आँसू|माँ|बिछड़|अकेला|दर्द|प्यार|त्याग|\b(sad|tears|mother|lonely|pain|love|loss|sacrifice)\b/iu],
+  ['inspiring', /सफलता|मेहनत|सीख|नीति|ज्ञान|लक्ष्य|हिम्मत|प्रेरणा|जीत|\b(success|hard work|lesson|wisdom|goal|courage|inspire|motivat|discipline)\b/iu],
+  ['happy', /खुशी|मज़ा|हँसी|त्योहार|जश्न|\b(happy|fun|laugh|festival|celebrat|joy)\b/iu]
+];
+export function guessMood(text, fallback = 'calm') {
+  const t = String(text || '');
+  let best = null, bestCount = 0;
+  for (const [mood, re] of MOOD_WORDS) {
+    const g = new RegExp(re.source, 'giu');
+    const count = (t.match(g) || []).length;
+    if (count > bestCount) { best = mood; bestCount = count; }
+  }
+  return best || fallback;
+}
 export function storyMood(story, fallback = 'calm') {
   const m = String(story?.mood || story?.pipelineData?.mood || '').toLowerCase().trim();
-  return MOODS.includes(m) ? m : fallback;
+  if (MOODS.includes(m)) return m;
+  const text = [story?.title, story?.topic, story?.hook, ...(Array.isArray(story?.scenes) ? story.scenes.map(s => s?.narration) : [])].filter(Boolean).join(' ');
+  return guessMood(text, fallback);
 }

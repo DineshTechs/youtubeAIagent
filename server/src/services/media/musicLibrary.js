@@ -5,9 +5,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {MOODS} from '../../utils/engagement.js';
 
 export const MUSIC_DIR = path.resolve('storage', 'music');
+// Original tracks that ship with the app (one per mood, made from scratch, no licence
+// needed), so every video has suitable music even before you add your own.
+export const BUILTIN_MUSIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/music');
 export const MUSIC_EXTENSIONS = ['.mp3', '.m4a', '.aac', '.wav', '.ogg'];
 export const MAX_TRACK_BYTES = 25 * 1024 * 1024;
 const FOLDERS = [...MOODS, 'any'];
@@ -23,28 +27,33 @@ export function safeMood(mood) {
   return FOLDERS.includes(m) ? m : null;
 }
 
-export async function listTracks(dir = MUSIC_DIR) {
+export async function listTracks(dir = MUSIC_DIR, {builtin = false} = {}) {
   const out = [];
   for (const mood of FOLDERS) {
     let names = [];
     try { names = await fs.readdir(path.join(dir, mood)); } catch { continue; }
     for (const name of names) {
       if (!MUSIC_EXTENSIONS.includes(path.extname(name).toLowerCase())) continue;
-      try { const st = await fs.stat(path.join(dir, mood, name)); if (st.isFile() && st.size > 1000) out.push({mood, name, bytes: st.size}); } catch {}
+      try { const st = await fs.stat(path.join(dir, mood, name)); if (st.isFile() && st.size > 1000) out.push({mood, name, bytes: st.size, builtin, path: path.join(dir, mood, name)}); } catch {}
     }
   }
   return out.sort((a, b) => a.mood.localeCompare(b.mood) || a.name.localeCompare(b.name));
 }
 
-// Same video → same track (re-renders sound the same); different videos spread over the library.
-export async function pickTrack(mood, seed = '', dir = MUSIC_DIR) {
-  const all = await listTracks(dir);
-  if (!all.length) return null;
+// Same video → same track (re-renders sound the same); different videos spread over the
+// matching tracks. Order: your tracks for this mood → built-in track for this mood →
+// your "any" tracks → built-in calm track.
+export async function pickTrack(mood, seed = '', dir = MUSIC_DIR, builtinDir = BUILTIN_MUSIC_DIR) {
+  const mine = await listTracks(dir);
+  const builtin = builtinDir ? await listTracks(builtinDir, {builtin: true}) : [];
   const m = safeMood(mood);
-  const pool = all.filter(t => t.mood === m).length ? all.filter(t => t.mood === m) : (all.filter(t => t.mood === 'any').length ? all.filter(t => t.mood === 'any') : all);
   const n = parseInt(createHash('sha1').update(String(seed)).digest('hex').slice(0, 8), 16);
-  const t = pool[n % pool.length];
-  return {...t, path: path.join(dir, t.mood, t.name), exactMood: t.mood === m};
+  const choose = (pool, exactMood) => pool.length ? {...pool[n % pool.length], exactMood} : null;
+  return choose(mine.filter(t => t.mood === m), true)
+    || choose(builtin.filter(t => t.mood === m), true)
+    || choose(mine.filter(t => t.mood === 'any'), false)
+    || choose(builtin.filter(t => t.mood === 'calm'), false)
+    || choose(mine, false) || choose(builtin, false);
 }
 
 export async function saveTrack(mood, name, bytes, dir = MUSIC_DIR) {

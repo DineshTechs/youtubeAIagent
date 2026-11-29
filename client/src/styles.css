@@ -476,3 +476,5 @@ button.small{padding:5px 10px;font-size:12.5px}
 .table th,.table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
 .table th{color:var(--muted);font-weight:600}
 .table td.small{max-width:320px;color:var(--muted)}
+.formGrid .row.wide{grid-column:1/-1;gap:8px}
+small.bad{color:var(--bad);display:block;margin-top:4px}

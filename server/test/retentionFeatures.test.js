@@ -45,6 +45,9 @@ test('script instructions include hook, length, loop, part and stats rules', () 
   assert.doesNotMatch(profileDirectives({retention: retentionPlan({strongHook: false, loopEnding: false, learnFromAnalytics: false}, {insights: 'x'})}), /bold|loops|What worked/);
   assert.equal(profileDirectives({}), '');
   assert.equal(storyMood({mood: 'Suspense'}), 'suspense'); assert.equal(storyMood({mood: 'weird'}), 'calm');
+  assert.equal(storyMood({mood: 'weird', title: 'चाणक्य नीति', scenes: [{narration: 'मेहनत और ज्ञान से सफलता मिलती है।'}]}), 'inspiring');
+  assert.equal(storyMood({scenes: [{narration: 'मंदिर में भगवान शिव की पूजा हो रही थी।'}]}), 'devotional');
+  assert.equal(storyMood({scenes: [{narration: 'राजा की सेना युद्ध के लिए निकली।'}]}), 'epic');
 });
 
 test('word captions follow the scene timing and highlight one word at a time', () => {
@@ -73,12 +76,15 @@ test('channel stats: patterns only with enough videos, ranked by % watched', () 
 test('music library: safe names, mood match, fallback to any track', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'music-'));
   assert.equal(safeTrackName('../../etc/passwd'), null); assert.equal(safeTrackName('My Song.mp3'), 'My Song.mp3'); assert.equal(safeTrackName('x.exe'), null);
-  assert.equal(await pickTrack('suspense', 'v', dir), null);
+  assert.equal(await pickTrack('suspense', 'v', dir, null), null);
+  const builtin = await pickTrack('devotional', 'v', dir); assert.ok(builtin.builtin && builtin.mood === 'devotional', 'built-in track for the mood');
+  assert.equal((await pickTrack('unknown', 'v', dir)).mood, 'calm');
   await assert.rejects(saveTrack('nope', 'a.mp3', Buffer.alloc(2000), dir), /mood/);
   await saveTrack('suspense', 'dark.mp3', Buffer.alloc(2000), dir); await saveTrack('happy', 'sun.mp3', Buffer.alloc(2000), dir);
   assert.equal((await listTracks(dir)).length, 2);
   assert.equal((await pickTrack('suspense', 'v', dir)).name, 'dark.mp3');
-  const other = await pickTrack('epic', 'v', dir); assert.ok(other && !other.exactMood);
+  assert.equal((await pickTrack('epic', 'v', dir)).name, 'kingdom-rises.mp3', 'built-in epic beats your other moods');
+  const other = await pickTrack('epic', 'v', dir, null); assert.ok(other && !other.exactMood);
   await deleteTrack('happy', 'sun.mp3', dir); assert.equal((await listTracks(dir)).length, 1);
   await fs.rm(dir, {recursive: true, force: true});
 });
@@ -97,4 +103,11 @@ test('sound effects land on scene changes and the mix keeps the narration length
   const secs = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
   assert.ok(Math.abs(secs - 6) < 0.15, `mixed length ${secs}`);
   await fs.rm(dir, {recursive: true, force: true});
+});
+
+test('every mood has a built-in track that loops cleanly', async () => {
+  const {BUILTIN_MUSIC_DIR} = await import('../src/services/media/musicLibrary.js');
+  const {MOODS} = await import('../src/utils/engagement.js');
+  const tracks = await listTracks(BUILTIN_MUSIC_DIR, {builtin: true});
+  for (const m of MOODS) assert.ok(tracks.some(t => t.mood === m), `built-in track for ${m}`);
 });

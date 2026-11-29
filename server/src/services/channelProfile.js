@@ -1,3 +1,4 @@
+import {characterDirectives} from '../utils/characterRules.js';
 import {retentionDirectives} from '../utils/retention.js';
 const asText=(value,fallback='')=>String(value??'').trim()||fallback;
 export const HOOK_STYLES=['Curiosity','Question','Surprise','Emotional','Problem / Solution'];
@@ -56,6 +57,8 @@ export function profileDirectives(profile={}){
   const avoid=Array.isArray(profile?.editorial?.avoidTopics)?profile.editorial.avoidTopics.filter(Boolean):[];
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
   // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).
+  const ch=characterDirectives(profile?.characters);
+  if(ch)out.push(ch);
   const r=retentionDirectives(profile?.retention);
   if(r)out.push(r);
   return out.join(' ');

@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { getSettings, updateSettings, updateMediaSettings, updateConfig, test, testMedia, updateTtsKeys, ttsVoices, updateTextKey, textModels, updateTextPriority, updateMediaPriority, getKeys, updateKey, testStt } from '../controllers/aiController.js';
 import express from 'express';
-import {listTracks, saveTrack, deleteTrack, MAX_TRACK_BYTES} from '../services/media/musicLibrary.js';
+import {listTracks, saveTrack, deleteTrack, MAX_TRACK_BYTES, BUILTIN_MUSIC_DIR} from '../services/media/musicLibrary.js';
 const r = Router();
 // Background music library (Settings → Video output → Engagement & retention).
 const fail = (res, e) => res.status(e.status || 500).json({error: e.message});
-r.get('/music', async (req, res) => { try { res.json({tracks: await listTracks()}); } catch (e) { fail(res, e); } });
+r.get('/music', async (req, res) => { try { const strip = t => ({mood: t.mood, name: t.name, bytes: t.bytes}); res.json({tracks: (await listTracks()).map(strip), builtin: (await listTracks(BUILTIN_MUSIC_DIR, {builtin: true})).map(strip)}); } catch (e) { fail(res, e); } });
 r.post('/music', express.raw({type: () => true, limit: MAX_TRACK_BYTES + 1024}), async (req, res) => {
   try { res.json(await saveTrack(req.query.mood, req.query.name, Buffer.isBuffer(req.body) ? req.body : null)); } catch (e) { fail(res, e); }
 });

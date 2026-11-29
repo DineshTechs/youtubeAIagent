@@ -134,8 +134,8 @@ const NO_TEXT_RULE = 'ABSOLUTELY NO VISIBLE TEXT OR GRAPHIC BRANDING: no letters
 
 function characterContextOf(characters) {
   return (characters || [])
-    .map(c => cleanVisualText(`${c.name}, ${c.appearance || 'consistent appearance'}`, 160))
-    .filter(Boolean).join('; ').slice(0, 260);
+    .map(c => cleanVisualText(`${c.name}, ${c.appearance || 'consistent appearance'}`, 420))
+    .filter(Boolean).join('; ').slice(0, 520);
 }
 
 export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null, characters = [], channelProfile = null, series = {}, visualDirector = {}, promptStyle = 'standard' } = {}) {

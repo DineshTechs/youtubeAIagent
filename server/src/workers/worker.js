@@ -24,6 +24,7 @@ import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openin
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
+import {charactersForScene,ensureClosingLine} from '../utils/characterRules.js';
 import {pickTrack} from '../services/media/musicLibrary.js';
 import {imageFingerprint,fingerprintDistance,NEAR_DUPLICATE_DISTANCE,variationPrompt} from '../utils/imageSimilarity.js';
 import {spawn} from 'node:child_process';
@@ -131,6 +132,7 @@ async function processJob(job){
       if(!video.seriesId) await Video.updateOne({_id:video._id},{$set:{seriesId:series._id}});
       channelProfile=buildChannelProfile(series,{...(job.payload||{}),channelProfile:job.payload?.channelProfile||series.channelProfile});
       characters=await Character.find({seriesId:series._id,active:true});
+      channelProfile={...channelProfile,characters:characters.map(c=>({name:c.name,aliases:c.aliases||'',personality:c.personality||'',voiceProfile:c.voiceProfile||'',role:c.role||'main',presence:c.presence||'always',narration:c.narration||'third',closingLine:c.closingLine||''}))};
       await updateJob(jobId,5,'RESUMING','Continuing failed video from saved state.');
       await setVideoStatus(video._id,'ASSETS_GENERATING','Resuming from saved assets.','clear',attempt);
     }else{
@@ -139,6 +141,7 @@ async function processJob(job){
       if(!series) throw new Error('No active channel profile. Create or select a channel in Channel / Niche settings.');
       channelProfile=buildChannelProfile(series,{...(job.payload||{}),channelProfile:job.payload?.channelProfile||series.channelProfile});
       characters=await Character.find({seriesId:series._id,active:true});
+      channelProfile={...channelProfile,characters:characters.map(c=>({name:c.name,aliases:c.aliases||'',personality:c.personality||'',voiceProfile:c.voiceProfile||'',role:c.role||'main',presence:c.presence||'always',narration:c.narration||'third',closingLine:c.closingLine||''}))};
       const episodeNumber=(await Story.countDocuments({seriesId:series._id}))+1;
       await updateJob(jobId,8,'SCRIPT_GENERATING','Generating original story.');
       const aiProvider=await getActiveProvider();
@@ -191,6 +194,9 @@ async function processJob(job){
       storyData.hook=hookChoice.hook;
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Opening hook: using the ${hookChoice.source==='optimized'?'YouTube-skill':hookChoice.source==='alternative'?'best-scoring alternative':"story's own"} hook (${hookChoice.reason}).`}}});
       const openingHookResult=applyOpeningHook(storyData,requestedLanguage);
+      // The main character's closing line ends every video (added once, nothing removed).
+      const closing=ensureClosingLine(storyData,channelProfile.characters);
+      if(closing.added)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Closing line added: “${closing.line}”.`}}});
       // Remember the music mood and the story part on the story itself.
       if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
       storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
@@ -308,7 +314,7 @@ async function processJob(job){
     // FLUX (Cloudflare / Pollinations-flux) gets short descriptive prompts; see utils/imagePrompt.js.
     const imagePromptStyle=promptStyleFor(selectedImageProvider,selectedImageMeta?.model||mediaSettings.imageModel);
     function buildSceneImagePrompt(scene,index,visualPlan=null){
-      return buildSceneImagePromptPure({scene,index,visualPlan,characters,channelProfile,series,visualDirector:aiMedia.visualDirector,promptStyle:imagePromptStyle});
+      return buildSceneImagePromptPure({scene,index,visualPlan,characters:charactersForScene(characters,scene),channelProfile,series,visualDirector:aiMedia.visualDirector,promptStyle:imagePromptStyle});
     }
     const validateImageAsset=async(file,mode,sceneNumber)=>{
       let st; try{st=await fs.stat(file);}catch{throw new Error(`Scene ${sceneNumber} image asset is missing: ${file}`);}

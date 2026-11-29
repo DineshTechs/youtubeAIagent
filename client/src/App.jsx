@@ -337,7 +337,7 @@ function Icon({name,size=18}){return <svg width={size} height={size} viewBox="0 
 const FORMAT_OPTIONS=['Explainer','Story Short','Storytelling','Documentary','Tutorial','Commentary','Review','News & Analysis','Interview','Listicle','Case Study','Fact Short','Educational Short'];
 const HOOK_OPTIONS=['Curiosity','Question','Surprise','Emotional','Problem / Solution'];
 const DURATION_OPTIONS=[30,35,45,55,60,90];
-const PROFILE_SECTIONS=[['channel','Channel'],['content','Content rules'],['voice','Voice & captions'],['youtube','YouTube'],['autopilot','Autopilot'],['telegram','Telegram'],['research','Research']];
+const PROFILE_SECTIONS=[['channel','Channel'],['content','Content rules'],['voice','Voice & captions'],['character','Character'],['youtube','YouTube'],['autopilot','Autopilot'],['telegram','Telegram'],['research','Research']];
 const DAY_NAMES=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DEFAULT_AUTOPILOT={enabled:false,times:['12:30','19:30'],days:[0,1,2,3,4,5,6],leadMinutes:90,minQaScore:70,visibility:'public',blockStaleImages:true,waitForPublish:true,checkNarration:true};
 function autopilotFormFrom(a={}){const x=a&&typeof a==='object'?a:{};return {enabled:x.enabled===true,times:Array.isArray(x.times)&&x.times.length?[...x.times]:[...DEFAULT_AUTOPILOT.times],days:Array.isArray(x.days)&&x.days.length?[...x.days]:[...DEFAULT_AUTOPILOT.days],leadMinutes:Number(x.leadMinutes)||90,minQaScore:Number.isFinite(Number(x.minQaScore))&&x.minQaScore!==undefined?Number(x.minQaScore):70,visibility:['public','unlisted','private'].includes(x.visibility)?x.visibility:'public',blockStaleImages:x.blockStaleImages!==false,waitForPublish:x.waitForPublish!==false,checkNarration:x.checkNarration!==false};}
@@ -396,12 +396,56 @@ function timeAgo(d){if(!d)return '—';const s=Math.max(0,(Date.now()-new Date(d
 function Toggle({checked,onChange,label:text,hint,disabled}){return <label className={`toggle${disabled?' disabled':''}`}><input type="checkbox" checked={!!checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/><span className="toggleTrack"><i/></span><span className="toggleText"><b>{text}</b>{hint&&<small>{hint}</small>}</span></label>;}
 function Field({label:text,hint,children,wide}){return <label className={`field ${wide?'wide':''}`}><span>{text}</span>{children}{hint&&<small className="fieldHint">{hint}</small>}</label>;}
 function StatusPill({status}){return <span className={`pill status-${String(status||'').toLowerCase()}`}>{label(status)}</span>;}
+// Recurring characters of a channel profile (e.g. Chanakya). Saved straight away, not
+// with the profile's Save button.
+const EMPTY_CHARACTER={name:'',aliases:'',appearance:'',personality:'',voiceProfile:'',closingLine:'',role:'main',presence:'always',narration:'third',active:true};
+const CHANAKYA_PRESET={name:'Chanakya',aliases:'चाणक्य, Kautilya, Vishnugupta',role:'main',presence:'always',narration:'first',active:true,
+ appearance:'lean Indian scholar in his mid-50s, shaved head with a long untied shikha (tuft of hair), sharp deep-set eyes, thin grey beard, sandalwood tilak on the forehead, plain off-white dhoti with a saffron angavastram over one shoulder, rudraksha mala, ancient Mauryan-era setting, warm oil-lamp light',
+ personality:'brilliant strategist and teacher of the Mauryan empire; calm, sharp, practical, a little stern, speaks in short memorable lines',
+ voiceProfile:'calm, deep and measured, like a wise teacher; short sentences',closingLine:'— यही है चाणक्य नीति।'};
+function RecurringCharacters({apiJson,seriesId}){
+ const [list,setList]=useState(null),[form,setForm]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const load=async()=>{try{const j=await apiJson(`/series/${seriesId}/characters`);setList(Array.isArray(j)?j:[]);}catch(e){setMsg(e.message);setList([]);}};
+ useEffect(()=>{setForm(null);setMsg('');load();},[seriesId]);
+ const set=(k,v)=>setForm(f=>({...f,[k]:v}));
+ async function save(){
+  setBusy(true);setMsg('');
+  try{const body=JSON.stringify(form);const h={'Content-Type':'application/json'};
+   if(form._id)await apiJson(`/series/${seriesId}/characters/${form._id}`,{method:'PUT',headers:h,body},0);else await apiJson(`/series/${seriesId}/characters`,{method:'POST',headers:h,body},0);
+   setForm(null);setMsg('Saved. New videos of this profile will use it.');await load();}
+  catch(e){setMsg(e.message);}finally{setBusy(false);}
+ }
+ async function remove(c){if(!window.confirm(`Delete ${c.name}?`))return;try{await apiJson(`/series/${seriesId}/characters/${c._id}`,{method:'DELETE'});await load();}catch(e){setMsg(e.message);}}
+ async function toggle(c){try{await apiJson(`/series/${seriesId}/characters/${c._id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...c,active:!c.active})});await load();}catch(e){setMsg(e.message);}}
+ const hasLetters=/[\u0900-\u097F]/.test(form?.appearance||'');
+ return <div className="formSection"><h4>Recurring character</h4>
+  <p className="muted small">A character who appears in every video of this profile: the same look in every picture, the same role in every script. Changes are saved straight away and apply to new videos.</p>
+  {msg&&<div className="banner info">{msg}</div>}
+  {list===null?<p className="muted small">Loading…</p>:list.length===0&&!form&&<p className="muted small">No character yet.</p>}
+  {list?.length>0&&<ul className="plainList">{list.map(c=><li key={c._id} className="row spread"><span><b>{c.name}</b> <small className="muted">· {c.role==='main'?'main character':'supporting'} · {c.presence==='always'?'in every picture':'when mentioned'}{c.role==='main'?` · ${({first:'speaks as narrator',third:'narrator tells about them',none:'no narration rule'})[c.narration]}`:''}{c.active?'':' · off'}</small></span><span className="row"><button className="ghost small" onClick={()=>toggle(c)}>{c.active?'Turn off':'Turn on'}</button><button className="ghost small" onClick={()=>setForm({...EMPTY_CHARACTER,...c})}>Edit</button><button className="ghost small" onClick={()=>remove(c)}>Delete</button></span></li>)}</ul>}
+  {!form&&<div className="row wrap" style={{marginTop:10}}><button onClick={()=>setForm({...EMPTY_CHARACTER})}>Add character</button>{!list?.some(c=>/chanakya/i.test(c.name))&&<button className="ghost" onClick={()=>setForm({...CHANAKYA_PRESET})}>Start from Chanakya</button>}</div>}
+  {form&&<div className="formGrid" style={{marginTop:12}}>
+   <Field label="Name" hint="As it should appear in English, e.g. Chanakya."><input value={form.name} maxLength={60} onChange={e=>set('name',e.target.value)}/></Field>
+   <Field label="Other names" hint="Comma separated, e.g. चाणक्य, Kautilya. Used to spot the character in a scene."><input value={form.aliases} maxLength={160} onChange={e=>set('aliases',e.target.value)}/></Field>
+   <Field label="Look (in English)" wide hint="Image AIs only understand English. Describe fixed details that make them recognisable: age, hair, face, clothes, one signature item. Keep it the same forever."><textarea rows={3} maxLength={500} value={form.appearance} onChange={e=>set('appearance',e.target.value)}/>{hasLetters&&<small className="bad">Write this in English; a Hindi description is ignored by image AIs.</small>}</Field>
+   <Field label="Personality" wide hint="Who they are and how they think; given to the script writer."><textarea rows={2} maxLength={400} value={form.personality} onChange={e=>set('personality',e.target.value)}/></Field>
+   <Field label="Role"><select value={form.role} onChange={e=>set('role',e.target.value)}><option value="main">Main character (every video)</option><option value="supporting">Supporting (when the story needs them)</option></select></Field>
+   <Field label="In pictures"><select value={form.presence} onChange={e=>set('presence',e.target.value)}><option value="always">In every scene picture</option><option value="mentioned">Only when the scene mentions them</option></select></Field>
+   {form.role==='main'&&<Field label="Narration"><select value={form.narration} onChange={e=>set('narration',e.target.value)}><option value="first">They speak to the viewer (“मैं…”)</option><option value="third">A narrator tells about them</option><option value="none">No rule</option></select></Field>}
+   {form.role==='main'&&<Field label="Way of speaking" hint="Tone for the script. Pick a matching voice in Voice & captions."><input value={form.voiceProfile} maxLength={200} onChange={e=>set('voiceProfile',e.target.value)}/></Field>}
+   {form.role==='main'&&<Field label="Closing line" wide hint="Spoken at the end of every video, e.g. “— यही है चाणक्य नीति।” Leave empty for none."><input value={form.closingLine} maxLength={120} onChange={e=>set('closingLine',e.target.value)}/></Field>}
+   <div className="row wide"><button onClick={save} disabled={busy||!form.name.trim()||!form.appearance.trim()||hasLetters}>{busy?'Saving…':'Save character'}</button><button className="ghost" onClick={()=>setForm(null)}>Cancel</button></div>
+  </div>}
+  <small className="muted">Image AIs draw from words, so the face can vary a little between videos; the fixed head, clothes and signature item keep the character recognisable.</small>
+ </div>;
+}
+
 // Background music library (Settings → Video output). Tracks are stored on the server in
 // storage/music/<mood>/ and picked by each story's mood.
 const MUSIC_MOODS=['suspense','emotional','inspiring','devotional','happy','calm','epic','mystery','any'];
 function MusicLibrary({apiJson,disabled}){
- const [tracks,setTracks]=useState(null),[mood,setMood]=useState('suspense'),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
- const load=async()=>{try{const j=await apiJson('/ai/music');setTracks(j.tracks||[]);}catch(e){setMsg(e.message);setTracks([]);}};
+ const [tracks,setTracks]=useState(null),[builtin,setBuiltin]=useState([]),[mood,setMood]=useState('suspense'),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const load=async()=>{try{const j=await apiJson('/ai/music');setTracks(j.tracks||[]);setBuiltin(j.builtin||[]);}catch(e){setMsg(e.message);setTracks([]);}};
  useEffect(()=>{load();},[]);
  async function upload(files){
   setBusy(true);setMsg('');
@@ -412,11 +456,11 @@ function MusicLibrary({apiJson,disabled}){
  }
  async function remove(t){if(!window.confirm(`Delete “${t.name}”?`))return;try{await apiJson(`/ai/music/${encodeURIComponent(t.mood)}/${encodeURIComponent(t.name)}`,{method:'DELETE'});await load();}catch(e){setMsg(e.message);}}
  return <div className={`formSection${disabled?' muted':''}`}><h4>Background music</h4>
-  <p className="muted small">Add royalty-free tracks (for example from YouTube Studio → Audio Library) and give each a mood. Each video gets a track that matches its story's mood; with no track for that mood, a track from “any” (or any track) is used.</p>
+  <p className="muted small">Every video gets a track that matches its story's mood. The app includes one original track per mood ({builtin.map(t=>t.mood).join(', ')||'loading…'}); made from scratch, so there are no copyright claims. Your own tracks for a mood are used first. To add richer music, download tracks from YouTube Studio → Audio Library and add them here with a mood.</p>
   <div className="row wrap"><select value={mood} onChange={e=>setMood(e.target.value)} aria-label="Mood">{MUSIC_MOODS.map(m=><option key={m} value={m}>{m}</option>)}</select>
    <label className={`button ghost${busy?' disabled':''}`}>{busy?'Uploading…':'Add tracks'}<input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden disabled={busy} onChange={e=>{upload(e.target.files);e.target.value='';}}/></label></div>
   {msg&&<small className="muted">{msg}</small>}
-  {tracks===null?<p className="muted small">Loading…</p>:tracks.length===0?<p className="muted small">No tracks yet, so videos have no music.</p>:
+  {tracks===null?<p className="muted small">Loading…</p>:tracks.length===0?<p className="muted small">No tracks of your own yet; the built-in tracks are used.</p>:
    <ul className="plainList">{tracks.map(t=><li key={`${t.mood}/${t.name}`} className="row spread"><span><b>{t.mood}</b> · {t.name} <small className="muted">({(t.bytes/1048576).toFixed(1)} MB)</small></span><button className="ghost small" onClick={()=>remove(t)}>Delete</button></li>)}</ul>}
  </div>;
 }
@@ -938,6 +982,7 @@ function App(){
            <Field label={`Voice (${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider})`} hint="Only for this profile. Each narration provider keeps its own choice." wide><select value={seriesForm.voices?.[ttsProvider]||''} onChange={e=>setF('voices',{...seriesForm.voices,[ttsProvider]:e.target.value})}><option value="">Settings default ({ttsVoice||'provider default'})</option>{[...new Set([seriesForm.voices?.[ttsProvider],...(VOICE_PRESETS[ttsProvider]||[])])].filter(Boolean).map(v=><option key={v} value={v}>{v}</option>)}</select></Field>
          </div></div>
          </>}
+         {profileSection==='character'&&(selectedSeriesId?<RecurringCharacters apiJson={apiJson} seriesId={selectedSeriesId}/>:<p className="muted">Save this profile first, then add its recurring character.</p>)}
          {profileSection==='youtube'&&<>
          <div className="formSection"><h4>YouTube channel</h4>
            {!selectedSeriesId?<p className="muted small">Save this profile first, then connect its YouTube channel.</p>:<>
