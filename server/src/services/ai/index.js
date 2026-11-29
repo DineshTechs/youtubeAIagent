@@ -38,7 +38,7 @@ function defaults() {
       mockMode: env.mediaMock,
       pollinationsSafe: String(env.pollinationsSafe).toLowerCase() === 'true'
     },
-    video: { width: 1080, height: 1920, fps: 30, imageFit: 'contain-blur', subtitlesEnabled: true, subtitleFontSize: 38, subtitleMarginV: 85, subtitleFontName: 'Nirmala UI', subtitlePosition: 'bottom', subtitleOffsetPct: 7, engagement: { motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: '' } },
+    video: { width: 1080, height: 1920, fps: 30, imageFit: 'contain-blur', subtitlesEnabled: true, subtitleFontSize: 38, subtitleMarginV: 85, subtitleFontName: 'Nirmala UI', subtitlePosition: 'bottom', subtitleOffsetPct: 7, engagement: { motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: '', strongHook: true, loopEnding: true, targetSeconds: 40, storyParts: 1, learnFromAnalytics: true, twoShots: true, music: true, musicVolume: 12, sfx: true, wordCaptions: true, brandColor: '#E60033' } },
     quality: { ocrMaxRetries: 2 },
     retention: { autoDeleteEnabled: true, days: 30 },
     visualDirector: { enabled: true, realism: true, continuity: true, eyeCatching: true, avoidTextInImages: true }
@@ -302,7 +302,10 @@ export async function updateAIConfig(patch = {}) {
     if (patch.video.subtitleOffsetPct != null && Number.isFinite(Number(patch.video.subtitleOffsetPct))) allowed['video.subtitleOffsetPct']=Math.max(2,Math.min(40,Number(patch.video.subtitleOffsetPct)));
     const eg=patch.video.engagement;
     if (eg && typeof eg==='object') {
-      for (const k of ['motion','hookTitle','progressBar','endCta']) if (eg[k] != null) allowed[`video.engagement.${k}`]=Boolean(eg[k]);
+      for (const k of ['motion','hookTitle','progressBar','endCta','strongHook','loopEnding','learnFromAnalytics','twoShots','music','sfx','wordCaptions']) if (eg[k] != null) allowed[`video.engagement.${k}`]=eg[k]===true||eg[k]==='true';
+      const n=(k,lo,hi)=>{if(eg[k]!=null&&Number.isFinite(Number(eg[k])))allowed[`video.engagement.${k}`]=Math.max(lo,Math.min(hi,Math.round(Number(eg[k]))));};
+      n('targetSeconds',20,90);n('storyParts',1,5);n('musicVolume',0,40);
+      if (typeof eg.brandColor==='string'&&/^#?[0-9a-f]{6}$/i.test(eg.brandColor.trim())) allowed['video.engagement.brandColor']=`#${eg.brandColor.trim().replace('#','').toUpperCase()}`;
       if (typeof eg.ctaText === 'string') allowed['video.engagement.ctaText']=eg.ctaText.replace(/[\r\n{}\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80);
     }
   }

@@ -396,6 +396,51 @@ function timeAgo(d){if(!d)return '—';const s=Math.max(0,(Date.now()-new Date(d
 function Toggle({checked,onChange,label:text,hint,disabled}){return <label className={`toggle${disabled?' disabled':''}`}><input type="checkbox" checked={!!checked} disabled={disabled} onChange={e=>onChange(e.target.checked)}/><span className="toggleTrack"><i/></span><span className="toggleText"><b>{text}</b>{hint&&<small>{hint}</small>}</span></label>;}
 function Field({label:text,hint,children,wide}){return <label className={`field ${wide?'wide':''}`}><span>{text}</span>{children}{hint&&<small className="fieldHint">{hint}</small>}</label>;}
 function StatusPill({status}){return <span className={`pill status-${String(status||'').toLowerCase()}`}>{label(status)}</span>;}
+// Background music library (Settings → Video output). Tracks are stored on the server in
+// storage/music/<mood>/ and picked by each story's mood.
+const MUSIC_MOODS=['suspense','emotional','inspiring','devotional','happy','calm','epic','mystery','any'];
+function MusicLibrary({apiJson,disabled}){
+ const [tracks,setTracks]=useState(null),[mood,setMood]=useState('suspense'),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const load=async()=>{try{const j=await apiJson('/ai/music');setTracks(j.tracks||[]);}catch(e){setMsg(e.message);setTracks([]);}};
+ useEffect(()=>{load();},[]);
+ async function upload(files){
+  setBusy(true);setMsg('');
+  try{for(const f of Array.from(files||[])){if(f.size>25*1024*1024)throw new Error(`${f.name} is larger than 25 MB.`);await apiJson(`/ai/music?mood=${encodeURIComponent(mood)}&name=${encodeURIComponent(f.name)}`,{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream'},body:f},0);}
+   setMsg('Uploaded.');await load();}
+  catch(e){setMsg(`${e.message} If uploads keep failing, copy the files into server/storage/music/${mood}/ with your file manager.`);}
+  finally{setBusy(false);}
+ }
+ async function remove(t){if(!window.confirm(`Delete “${t.name}”?`))return;try{await apiJson(`/ai/music/${encodeURIComponent(t.mood)}/${encodeURIComponent(t.name)}`,{method:'DELETE'});await load();}catch(e){setMsg(e.message);}}
+ return <div className={`formSection${disabled?' muted':''}`}><h4>Background music</h4>
+  <p className="muted small">Add royalty-free tracks (for example from YouTube Studio → Audio Library) and give each a mood. Each video gets a track that matches its story's mood; with no track for that mood, a track from “any” (or any track) is used.</p>
+  <div className="row wrap"><select value={mood} onChange={e=>setMood(e.target.value)} aria-label="Mood">{MUSIC_MOODS.map(m=><option key={m} value={m}>{m}</option>)}</select>
+   <label className={`button ghost${busy?' disabled':''}`}>{busy?'Uploading…':'Add tracks'}<input type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden disabled={busy} onChange={e=>{upload(e.target.files);e.target.value='';}}/></label></div>
+  {msg&&<small className="muted">{msg}</small>}
+  {tracks===null?<p className="muted small">Loading…</p>:tracks.length===0?<p className="muted small">No tracks yet, so videos have no music.</p>:
+   <ul className="plainList">{tracks.map(t=><li key={`${t.mood}/${t.name}`} className="row spread"><span><b>{t.mood}</b> · {t.name} <small className="muted">({(t.bytes/1048576).toFixed(1)} MB)</small></span><button className="ghost small" onClick={()=>remove(t)}>Delete</button></li>)}</ul>}
+ </div>;
+}
+
+// What worked on a channel (Analytics tab): views and % watched per video, and the
+// summary new scripts learn from.
+function ChannelStats({apiJson,seriesList}){
+ const [sid,setSid]=useState(''),[data,setData]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{if(!sid&&seriesList.length)setSid(String((seriesList.find(x=>x.active)||seriesList[0])._id));},[seriesList]);
+ const load=async(id=sid)=>{if(!id)return;try{setData(await apiJson(`/analytics/insights/${id}`));setMsg('');}catch(e){setMsg(e.message);}};
+ useEffect(()=>{load();},[sid]);
+ async function sync(){setBusy(true);setMsg('');try{const r=await apiJson(`/analytics/sync/${sid}`,{method:'POST'},0);setMsg(r.note||`Updated ${r.videos} video(s).`);await load();}catch(e){setMsg(e.message);}finally{setBusy(false);}}
+ const ins=data?.insights;
+ return <Card eyebrow="YOUTUBE STATS" title="What works on your channel" actions={<div className="row"><select value={sid} onChange={e=>setSid(e.target.value)} aria-label="Channel profile">{seriesList.map(x=><option key={x._id} value={x._id}>{x.name}</option>)}</select><button onClick={sync} disabled={busy||!sid}>{busy?'Updating…':'Update now'}</button></div>}>
+  <p className="muted small">Views come from YouTube every 6 hours; “% watched” needs the YouTube Analytics permission (reconnect the profile to YouTube once). New scripts learn from the best and weakest openings when “Learn from my channel's stats” is on.</p>
+  {msg&&<div className="banner info">{msg}</div>}
+  {data?.sync?.note&&<div className="banner warn">{data.sync.note}</div>}
+  {ins?.enough?<div className="banner ok"><b>Used for new scripts:</b> {ins.summary}</div>:data&&<p className="muted small">Needs at least {ins?.needed||4} uploaded videos with {20}+ views before patterns are used ({ins?.usable||0} so far).</p>}
+  {data?.rows?.length?<div className="tableWrap"><table className="table"><thead><tr><th>Video</th><th>Opening</th><th>Length</th><th>Views</th><th>% watched</th><th>Likes</th></tr></thead><tbody>
+   {data.rows.map(r=><tr key={r.videoId}><td>{r.youtubeVideoId?<a href={`https://youtube.com/shorts/${r.youtubeVideoId}`} target="_blank" rel="noreferrer">{r.title||r.youtubeVideoId}</a>:r.title}</td><td className="small">{r.hook}</td><td>{r.durationSec?`${Math.round(r.durationSec)} s`:'—'}</td><td>{r.views}</td><td>{r.watchTimeAvailable?`${Math.round(r.retentionPct)}%`:'—'}</td><td>{r.likes}</td></tr>)}
+  </tbody></table></div>:data&&<p className="muted small">No stats yet. Stats appear after videos are uploaded to YouTube.</p>}
+  {data?.sync?.at&&<small className="muted">Last updated {new Date(data.sync.at).toLocaleString()}</small>}
+ </Card>;
+}
 function Card({title,eyebrow,actions,children,className=''}){return <section className={`card ${className}`}>{(title||actions)&&<div className="cardHead"><div>{eyebrow&&<small className="eyebrow">{eyebrow}</small>}{title&&<h3>{title}</h3>}</div>{actions&&<div className="cardActions">{actions}</div>}</div>}{children}</section>;}
 
 function ProfileChips({form}){
@@ -1021,6 +1066,7 @@ function App(){
    </div>}
 
    {tab==='analytics'&&<div className="stack">
+     <ChannelStats apiJson={apiJson} seriesList={seriesList}/>
      <div className="statGrid wide">{statCard('Total videos','ALL')}{statCard('Active jobs','RUNNING')}{statCard('Awaiting approval','AWAITING_APPROVAL','accent')}{statCard('Published','PUBLISHED','good')}{statCard('Failed','FAILED','bad')}{statCard('Cancelled','CANCELLED')}</div>
      <div className="twoCol">
        <Card title="Videos by stage" eyebrow="PIPELINE">{(()=>{const rows=VIDEO_STATUSES.filter(s=>s!=='ALL').map(s=>[s,counts[s]||0]);const max=Math.max(1,...rows.map(r=>r[1]));return <div className="barList">{rows.map(([s,n])=><button key={s} className="barRow" onClick={()=>{setFilter(s);refresh(s);setTab('videos')}}><span>{label(s).toLowerCase()}</span><div><i style={{width:`${n/max*100}%`}}/></div><b>{n}</b></button>)}</div>;})()}</Card>
@@ -1130,15 +1176,37 @@ function App(){
           </div>
           <div className="subPreview"><div className={`phone pos-${ai.video?.subtitlePosition||'bottom'}`} style={{'--off':`${Number(ai.video?.subtitleOffsetPct??7)}%`,'--fs':`${Number(ai.video?.subtitleFontSize??38)/1920*320}px`}}><span style={{fontFamily:`'${ai.video?.subtitleFontName||'Nirmala UI'}', sans-serif`}}>{ai.video?.subtitlesEnabled===false?'(subtitles off)':'क्या आप तैयार हैं? Let’s begin.'}</span></div><small className="muted">Preview (approximate)</small></div>
         </div>
-        <div className="formSection"><h4>Engagement &amp; retention</h4><div className="toggleGrid">
-          <Toggle checked={ai.video?.engagement?.motion??true} onChange={v=>setEng('motion',v)} label="Moving pictures" hint="Each scene slowly zooms or pans (a different move each scene), so the picture never sits still. Rendering takes a little longer."/>
-          <Toggle checked={ai.video?.engagement?.hookTitle??true} onChange={v=>setEng('hookTitle',v)} label="Title card at the start" hint="Shows a bold title for the first ~3 seconds, so silent scrollers know why to stay. When captions are on it shows the video title, not the spoken first line, so the same line never appears twice."/>
-          <Toggle checked={ai.video?.engagement?.progressBar??true} onChange={v=>setEng('progressBar',v)} label="Progress bar" hint="A thin red bar at the top fills up as the video plays. Viewers who see the end coming tend to stay for it."/>
-          <Toggle checked={ai.video?.engagement?.endCta??true} onChange={v=>setEng('endCta',v)} label="Follow reminder at the end" hint="Shows a short follow message in the last 3 seconds."/>
+        <div className="formSection"><h4>Story &amp; hook</h4><div className="toggleGrid">
+          <Toggle checked={ai.video?.engagement?.strongHook??true} onChange={v=>setEng('strongHook',v)} label="Stronger opening" hint="Scripts open with a bold statement or the most dramatic moment, not “क्या आप जानते हैं…” / “Did you know”. Several hooks are scored and the best is used."/>
+          <Toggle checked={ai.video?.engagement?.loopEnding??true} onChange={v=>setEng('loopEnding',v)} label="Loop ending" hint="The last line leads back into the first, so the video flows into itself when it replays."/>
+          <Toggle checked={ai.video?.engagement?.learnFromAnalytics??true} onChange={v=>setEng('learnFromAnalytics',v)} label="Learn from my channel's stats" hint="New scripts are told which openings and lengths kept your viewers longest (Analytics tab)."/>
         </div>
-          <div className="formGrid"><Field label="Follow reminder text" wide hint="Leave empty for the default in the video's language (Hindi: “ऐसी और कहानियों के लिए फ़ॉलो करें”). Up to 80 characters."><input maxLength={80} value={ai.video?.engagement?.ctaText||''} placeholder="Follow for more stories like this" onChange={e=>setEng('ctaText',e.target.value)} disabled={ai.video?.engagement?.endCta===false}/></Field></div>
+          <div className="formGrid">
+            <Field label="Target length (seconds)" hint="30–45 s usually keeps more viewers to the end than 60+ s."><input type="number" min={20} max={90} value={ai.video?.engagement?.targetSeconds??40} onChange={e=>setEng('targetSeconds',Number(e.target.value))}/></Field>
+            <Field label="Story parts" hint="1 = single videos. 2–5 = each story is told over that many videos (“Part 1”, “Part 2”…), each ending on a cliffhanger with “Follow for Part 2”."><select value={ai.video?.engagement?.storyParts??1} onChange={e=>setEng('storyParts',Number(e.target.value))}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n===1?'Single videos':`${n} parts`}</option>)}</select></Field>
+          </div>
+        </div>
+        <div className="formSection"><h4>Pictures &amp; on-screen</h4><div className="toggleGrid">
+          <Toggle checked={ai.video?.engagement?.twoShots??true} onChange={v=>setEng('twoShots',v)} label="Two pictures per scene" hint="Each scene also gets a second picture from another camera angle, so the picture changes every 2–3 seconds. About twice the image generation time and cost."/>
+          <Toggle checked={ai.video?.engagement?.motion??true} onChange={v=>setEng('motion',v)} label="Moving pictures" hint="Each picture slowly zooms or pans (a different move each time). Rendering takes a little longer."/>
+          <Toggle checked={ai.video?.engagement?.wordCaptions??true} onChange={v=>setEng('wordCaptions',v)} label="Word-by-word captions" hint="2–3 large words at a time, the spoken word highlighted in yellow. Uses your caption font, position and a larger size."/>
+          <Toggle checked={ai.video?.engagement?.hookTitle??true} onChange={v=>setEng('hookTitle',v)} label="Title card at the start" hint="A bold title for the first ~3 seconds, so silent scrollers know why to stay. With captions on it shows the video title, so the spoken line never appears twice."/>
+          <Toggle checked={ai.video?.engagement?.progressBar??true} onChange={v=>setEng('progressBar',v)} label="Progress bar" hint="A thin bar at the top fills up as the video plays."/>
+          <Toggle checked={ai.video?.engagement?.endCta??true} onChange={v=>setEng('endCta',v)} label="Follow reminder at the end" hint="A short follow message in the last 3 seconds (for multi-part stories: “Follow for Part 2”)."/>
+        </div>
+          <div className="formGrid">
+            <Field label="Channel colour" hint="Used for the title card and progress bar, so viewers recognise your videos. Use the same colour on all videos."><div className="row"><input type="color" value={ai.video?.engagement?.brandColor||'#E60033'} onChange={e=>setEng('brandColor',e.target.value)} aria-label="Channel colour"/><input value={ai.video?.engagement?.brandColor||'#E60033'} maxLength={7} onChange={e=>setEng('brandColor',e.target.value)} style={{maxWidth:110}}/></div></Field>
+            <Field label="Follow reminder text" hint="Leave empty for the default in the video's language (Hindi: “ऐसी और कहानियों के लिए फ़ॉलो करें”). Up to 80 characters."><input maxLength={80} value={ai.video?.engagement?.ctaText||''} placeholder="Follow for more stories like this" onChange={e=>setEng('ctaText',e.target.value)} disabled={ai.video?.engagement?.endCta===false}/></Field>
+          </div>
           <small className="muted">Every video also starts with a short 0.4-second pause before the first word, so the first word is never clipped by the player.</small>
         </div>
+        <div className="formSection"><h4>Sound</h4><div className="toggleGrid">
+          <Toggle checked={ai.video?.engagement?.music??true} onChange={v=>setEng('music',v)} label="Background music" hint="A track from your library that matches the story's mood, quietly under the voice (it dips while the narrator speaks)."/>
+          <Toggle checked={ai.video?.engagement?.sfx??true} onChange={v=>setEng('sfx',v)} label="Sound effects" hint="A soft whoosh on scene changes and a low hit when the final scene starts."/>
+        </div>
+          <div className="formGrid"><Field label={`Music volume: ${ai.video?.engagement?.musicVolume??12}%`} hint="10–15% sits under the voice; higher competes with it."><input type="range" min={0} max={40} value={ai.video?.engagement?.musicVolume??12} onChange={e=>setEng('musicVolume',Number(e.target.value))} disabled={ai.video?.engagement?.music===false}/></Field></div>
+        </div>
+        <MusicLibrary apiJson={apiJson} disabled={ai.video?.engagement?.music===false}/>
       </Card>}
       {ai&&settingsTab==='quality'&&<Card eyebrow="QUALITY" title="Image quality & OCR" actions={<button onClick={()=>saveAIConfig({visualDirector:ai.visualDirector,media:ai.media,quality:ai.quality},'Quality settings')} disabled={aiBusy}>Save</button>}>
         <div className="formSection"><h4>Visual Director</h4><div className="toggleGrid">

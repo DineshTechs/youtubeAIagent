@@ -90,7 +90,18 @@ const schema = new mongoose.Schema({
       hookTitle: { type: Boolean, default: true },
       progressBar: { type: Boolean, default: true },
       endCta: { type: Boolean, default: true },
-      ctaText: { type: String, default: '' }
+      ctaText: { type: String, default: '' },
+      strongHook: { type: Boolean, default: true },
+      loopEnding: { type: Boolean, default: true },
+      targetSeconds: { type: Number, default: 40, min: 20, max: 90 },
+      storyParts: { type: Number, default: 1, min: 1, max: 5 },
+      learnFromAnalytics: { type: Boolean, default: true },
+      twoShots: { type: Boolean, default: true },
+      music: { type: Boolean, default: true },
+      musicVolume: { type: Number, default: 12, min: 0, max: 40 },
+      sfx: { type: Boolean, default: true },
+      wordCaptions: { type: Boolean, default: true },
+      brandColor: { type: String, default: '#E60033' }
     }
   },
   quality: {

@@ -7,8 +7,11 @@ const schema = new mongoose.Schema({
   likes: { type: Number, default: 0 },
   comments: { type: Number, default: 0 },
   averageViewDurationSec: { type: Number, default: 0 },
-  retentionPct: { type: Number, default: 0 },
+  retentionPct: { type: Number, default: 0 },          // average % of the video watched (YouTube Analytics)
+  seriesId: { type: mongoose.Schema.Types.ObjectId, ref: "Series", index: true },
+  watchTimeAvailable: { type: Boolean, default: false },
   capturedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
+schema.index({ videoId: 1 }, { unique: true });
 
 export default mongoose.model("AnalyticsSnapshot", schema);

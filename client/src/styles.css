@@ -461,3 +461,18 @@ button.small{padding:5px 10px;font-size:12.5px}
 .formGrid.dim{opacity:.55}
 .dim{opacity:.55;pointer-events:none}
 .pill.run-moved{background:var(--panel2,#272727);color:var(--muted,#aaa)}
+
+/* Music library and channel stats */
+label.button{display:inline-flex;align-items:center;font-weight:600;border-radius:var(--radiusSm);padding:9px 14px;cursor:pointer;white-space:nowrap}
+label.button.ghost{background:var(--surface3);color:var(--text);border:1px solid var(--border2)}
+label.button.ghost:hover{background:#3a3a3a}
+label.button.disabled{opacity:.45;cursor:not-allowed}
+.plainList{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.plainList li{padding:6px 10px;border:1px solid var(--border);border-radius:var(--radiusSm);background:var(--surface2)}
+.row.spread{justify-content:space-between}
+button.small{padding:5px 10px;font-size:12.5px}
+.tableWrap{overflow-x:auto;margin-top:10px}
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th,.table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+.table th{color:var(--muted);font-weight:600}
+.table td.small{max-width:320px;color:var(--muted)}

@@ -2,7 +2,7 @@ import siteRoutes from './routes/siteRoutes.js';
 import {createSecurity} from './security/httpSecurity.js'; import {loadKey} from './services/secretBox.js'; import {existsSync,statSync} from 'node:fs'; import {fileURLToPath} from 'node:url';
 import {STARTED_AT,codeChangedSinceStart} from './utils/codeFreshness.js';
 import express from 'express'; import pinoHttp from 'pino-http'; import path from 'node:path';
-import {env} from './config/env.js'; import {cleanupExpiredVideos} from './services/video/videoCleanup.js'; import {connectDb} from './config/db.js'; import agentRoutes from './routes/agentRoutes.js'; import videoRoutes from './routes/videoRoutes.js'; import seriesRoutes from './routes/seriesRoutes.js'; import aiRoutes from './routes/aiRoutes.js'; import youtubeSkillsRoutes from './routes/youtubeSkillsRoutes.js'; import youtubeRoutes from './routes/youtubeRoutes.js'; import telegramRoutes from './routes/telegramRoutes.js'; import {startTelegramBots,setInternalServer} from './services/telegram/botRunner.js'; import autopilotRoutes from './routes/autopilotRoutes.js'; import trendRoutes from './routes/trendRoutes.js'; import {startAutopilot} from './services/autopilot/autopilotRunner.js'; import {startWorker,currentWorkerJob} from './workers/worker.js'; import {installCrashLog,installLifecycleLog} from './utils/crashLog.js';
+import {env} from './config/env.js'; import {cleanupExpiredVideos} from './services/video/videoCleanup.js'; import {connectDb} from './config/db.js'; import agentRoutes from './routes/agentRoutes.js'; import videoRoutes from './routes/videoRoutes.js'; import seriesRoutes from './routes/seriesRoutes.js'; import aiRoutes from './routes/aiRoutes.js'; import youtubeSkillsRoutes from './routes/youtubeSkillsRoutes.js'; import youtubeRoutes from './routes/youtubeRoutes.js'; import telegramRoutes from './routes/telegramRoutes.js'; import {startTelegramBots,setInternalServer} from './services/telegram/botRunner.js'; import autopilotRoutes from './routes/autopilotRoutes.js'; import trendRoutes from './routes/trendRoutes.js'; import analyticsRoutes from './routes/analyticsRoutes.js'; import {startAnalyticsSync} from './services/analytics/analyticsService.js'; import {startAutopilot} from './services/autopilot/autopilotRunner.js'; import {startWorker,currentWorkerJob} from './workers/worker.js'; import {installCrashLog,installLifecycleLog} from './utils/crashLog.js';
 // ---- security (login, headers, CORS); see src/security and DEPLOY.md ----
 const security=createSecurity({appKey:loadKey()});
 const app=express(); app.disable('x-powered-by');
@@ -11,7 +11,7 @@ app.use(security.headers); app.use(security.cors); app.use(express.json({limit:'
 app.use('/api/auth',security.router); app.use(security.protect);
 // Without a login, /api/health only says the server is up (no details for strangers).
 app.get('/api/health',(req,res)=>res.json(security.authenticated(req)?{ok:true,service:'youtube-ai-agent',version:'1.5.0',mediaMock:env.mediaMock,openaiConfigured:Boolean(env.openaiKey),startedAt:new Date(STARTED_AT).toISOString(),restartNeeded:codeChangedSinceStart(path.resolve(process.cwd(),'src')),authRequired:security.config.required}:{ok:true,authRequired:security.config.required}));
-app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes);
+app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes); app.use('/api/analytics',analyticsRoutes);
 // The built dashboard (client/dist, made by `npm run build`) is served from the same address as the API.
 const clientDist=process.env.CLIENT_DIST?path.resolve(process.env.CLIENT_DIST):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/dist');
 // Public home page at /, dashboard at /app/ (needs `npm run build`; on your PC the dev dashboard is on :5173).
@@ -64,5 +64,6 @@ connectDb().then(()=>{
     startWorker();
     startTelegramBots();
     startAutopilot();
+    startAnalyticsSync();
   });
 }).catch(e=>{console.error(e);process.exit(1);});

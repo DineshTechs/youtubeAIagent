@@ -5,7 +5,7 @@ import { GoogleGenAI } from '@google/genai';
 import { env } from '../../config/env.js';
 
 function requireKey() { if (!env.geminiKey) throw new Error('GEMINI_API_KEY is not configured.'); }
-const storySchema={type:'object',properties:{title:{type:'string'},topic:{type:'string'},hook:{type:'string'},script:{type:'string'},scenes:{type:'array',items:{type:'object',properties:{sceneNumber:{type:'integer'},durationSec:{type:'integer'},visualPrompt:{type:'string'},narration:{type:'string'},onScreenText:{type:'string'}},required:['sceneNumber','durationSec','visualPrompt','narration','onScreenText']}}},required:['title','topic','hook','script','scenes']};
+const storySchema={type:'object',properties:{title:{type:'string'},topic:{type:'string'},hook:{type:'string'},script:{type:'string'},mood:{type:'string'},scenes:{type:'array',items:{type:'object',properties:{sceneNumber:{type:'integer'},durationSec:{type:'integer'},visualPrompt:{type:'string'},narration:{type:'string'},onScreenText:{type:'string'}},required:['sceneNumber','durationSec','visualPrompt','narration','onScreenText']}}},required:['title','topic','hook','script','scenes']};
 const qaSchema={type:'object',properties:{pass:{type:'boolean'},score:{type:'integer'},notes:{type:'array',items:{type:'string'}}},required:['pass','score','notes']};
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 function statusCode(e){return Number(e?.status||e?.code||e?.response?.status||e?.error?.code||0);}

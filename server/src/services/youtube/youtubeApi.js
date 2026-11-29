@@ -6,7 +6,9 @@ export const SCOPES=[
   'https://www.googleapis.com/auth/youtube.upload',
   'https://www.googleapis.com/auth/youtube.readonly',
   // Needed to add uploads to the profile's playlist.
-  'https://www.googleapis.com/auth/youtube.force-ssl'
+  'https://www.googleapis.com/auth/youtube.force-ssl',
+  // Watch-time stats (average % watched) so new scripts learn from what worked.
+  'https://www.googleapis.com/auth/yt-analytics.readonly'
 ];
 const AUTH_URL='https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL='https://oauth2.googleapis.com/token';

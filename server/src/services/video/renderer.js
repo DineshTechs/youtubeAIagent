@@ -6,7 +6,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import {env} from '../../config/env.js';
 import {parseAudibleDurationFromFfmpegOutput} from '../../utils/audioTiming.js';
 import {fileURLToPath} from 'node:url';
-import {motionFilter,LEAD_IN_SECONDS} from '../../utils/engagement.js';
+import {motionFilter,LEAD_IN_SECONDS,ffmpegColor} from '../../utils/engagement.js';
 
 const ffmpegPath = env.ffmpegPath || ffmpegStatic || 'ffmpeg';
 
@@ -145,7 +145,7 @@ export function buildSubtitleStyle({width=1080,height=1920,fontSizePx=38,fontNam
   };
 }
 
-export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurations,audioFile,subtitlesFile,outDir,onProgress,width=1080,height=1920,fps=30,imageFit='cover',shouldCancel=null,subtitlesEnabled=true,subtitleFontSize=38,subtitleFontName='Nirmala UI',subtitlePosition='bottom',subtitleOffsetPct=7,engagement={},overlaysFile=null}){
+export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurations,audioFile,subtitlesFile,outDir,onProgress,width=1080,height=1920,fps=30,imageFit='cover',shouldCancel=null,subtitlesEnabled=true,subtitleFontSize=38,subtitleFontName='Nirmala UI',subtitlePosition='bottom',subtitleOffsetPct=7,engagement={},overlaysFile=null,extraShots=[],captionsAssFile=null,musicFile=null,sfxDir=null}){
   if(!Array.isArray(sceneFiles)||sceneFiles.length===0) throw new Error('No scene assets are available for video rendering.');
   if(!Array.isArray(sceneAudioFiles)||sceneAudioFiles.length!==sceneFiles.length) throw new Error(`Scene narration audio set is incomplete (${sceneAudioFiles?.length||0}/${sceneFiles.length}).`);
   if(!existsSync(ffmpegPath)&&ffmpegPath!=='ffmpeg') throw new Error(`FFmpeg executable was not found at: ${ffmpegPath}`);
@@ -166,10 +166,19 @@ export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurat
     // stale scene clips from surviving a selective image regeneration on Windows
     // or after an interrupted render.
     await fs.rm(clipFile,{force:true}).catch(()=>{});
-    await renderSceneClip(sceneFile,clipFile,Math.max(0.5,durations[i]),{width,height,fps,imageFit,shouldCancel,motion:engagement.motion?i:null});
-    const clipStat=await fs.stat(clipFile);
-    if(!clipStat.isFile()||clipStat.size<100) throw new Error(`Rendered scene clip ${i+1} is missing or empty.`);
-    clipFiles.push(clipFile);
+    // Two shots per scene: the first ~55% shows the main picture, the rest the second
+    // picture (a different camera angle), so the picture changes every 2-3 seconds.
+    const second=extraShots?.[i];
+    const split=second&&isUsableFile(second)&&durations[i]>=SPLIT_MIN_SECONDS;
+    const parts=split?[[sceneFile,Number((durations[i]*0.55).toFixed(3))],[second,Number((durations[i]-Number((durations[i]*0.55).toFixed(3))).toFixed(3))]]:[[sceneFile,durations[i]]];
+    for(let k=0;k<parts.length;k++){
+      const file=k===0?clipFile:clipFile.replace(/\.mp4$/,`-b.mp4`);
+      if(k>0)await fs.rm(file,{force:true}).catch(()=>{});
+      await renderSceneClip(parts[k][0],file,Math.max(0.5,parts[k][1]),{width,height,fps,imageFit,shouldCancel,motion:engagement.motion?i*2+k:null});
+      const clipStat=await fs.stat(file);
+      if(!clipStat.isFile()||clipStat.size<100) throw new Error(`Rendered scene clip ${i+1}${k?' (second shot)':''} is missing or empty.`);
+      clipFiles.push(file);
+    }
     onProgress?.(5+Math.round(((i+1)/sceneFiles.length)*45));
   }
   const videoConcat=path.join(outDir,'video-concat.txt');
@@ -182,6 +191,18 @@ export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurat
   const combinedAudio=path.join(outDir,'narration.mp3');
   await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',audioConcat,'-c:a','libmp3lame','-q:a','4',combinedAudio],{shouldCancel});
   if(!(await validateAudio(combinedAudio))) throw new Error('Combined narration audio is invalid or incomplete.');
+  // Background music (quiet, ducked under the voice) and sound effects on scene changes.
+  let finalAudio=combinedAudio, audioExtras={music:null,sfx:false};
+  const wantMusic=Boolean(engagement.music&&musicFile&&isUsableFile(musicFile));
+  const wantSfx=Boolean(engagement.sfx&&sfxDir);
+  if(wantMusic||wantSfx){
+    try{
+      const sfx=wantSfx?await ensureSfx(sfxDir):null;
+      const mixed=path.join(outDir,'narration-mix.m4a');
+      await mixAudio({narration:combinedAudio,music:wantMusic?musicFile:null,musicVolume:(Number(engagement.musicVolume??12))/100,sfx,durations,output:mixed,shouldCancel});
+      finalAudio=mixed;audioExtras={music:wantMusic?path.basename(musicFile):null,sfx:Boolean(sfx)};
+    }catch(e){if(String(e?.message||'').includes('cancel'))throw e;audioExtras={music:null,sfx:false,error:e.message};}
+  }
   // Give every render an immutable filename. Reusing final.mp4 can cause the
   // browser, reverse proxy, or CDN to serve a previously cached render after
   // selective scene regeneration. The Video document is updated with this path.
@@ -192,25 +213,78 @@ export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurat
   // Final pass: captions, the hook / call-to-action text and the progress bar on top of the video.
   const fontsDir=existsSync(BUNDLED_FONTS_DIR)?`:fontsdir='${filterPath(BUNDLED_FONTS_DIR)}'`:'';
   const layers=[];
-  if(canBurnSubtitles)layers.push(`subtitles='${filterPath(subtitlesFile)}'${fontsDir}:force_style='${subtitleStyle.forceStyle}'`);
+  const wordCaptions=Boolean(canBurnSubtitles&&captionsAssFile&&isUsableFile(captionsAssFile));
+  if(wordCaptions)layers.push(`subtitles='${filterPath(captionsAssFile)}'${fontsDir}`);
+  else if(canBurnSubtitles)layers.push(`subtitles='${filterPath(subtitlesFile)}'${fontsDir}:force_style='${subtitleStyle.forceStyle}'`);
   if(overlaysFile&&isUsableFile(overlaysFile))layers.push(`subtitles='${filterPath(overlaysFile)}'${fontsDir}`);
   const bar=engagement.progressBar&&totalDuration>=3;
   if(layers.length||bar){
     const barH=Math.max(6,Math.round(height*0.0052));
     const graph=bar
-      ?`[0:v]${layers.length?layers.join(','):'null'}[base];color=c=0xFF0033:s=${width}x${barH}:r=${fps}[bar];[base][bar]overlay=x='-w+w*t/${totalDuration.toFixed(3)}':y=0:shortest=1:eval=frame[v]`
+      ?`[0:v]${layers.length?layers.join(','):'null'}[base];color=c=${ffmpegColor(engagement.brandColor)}:s=${width}x${barH}:r=${fps}[bar];[base][bar]overlay=x='-w+w*t/${totalDuration.toFixed(3)}':y=0:shortest=1:eval=frame[v]`
       :`[0:v]${layers.join(',')}[v]`;
-    await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-i',silentVideo,'-i',combinedAudio,'-filter_complex',graph,'-map','[v]','-map','1:a:0','-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',videoPath],{shouldCancel});
+    await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-i',silentVideo,'-i',finalAudio,'-filter_complex',graph,'-map','[v]','-map','1:a:0','-c:v','libx264','-preset','veryfast','-crf','21','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',videoPath],{shouldCancel});
   }else{
-    await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-i',silentVideo,'-i',combinedAudio,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','128k','-shortest',videoPath],{shouldCancel});
+    await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-i',silentVideo,'-i',finalAudio,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','128k','-shortest',videoPath],{shouldCancel});
   }
   onProgress?.(95);
-  return {videoPath,audioFile:combinedAudio,subtitlesFile:canBurnSubtitles?subtitlesFile:null,subtitlesBurned:canBurnSubtitles,subtitleStyle:canBurnSubtitles?{...subtitleStyle.summary,maxLines:2,profile:height>=width?'shorts-9:16':'landscape'}:null,subtitlesDisabledInSettings:subtitlesEnabled===false,durationSec:Number(totalDuration.toFixed(3)),sceneDurations:durations,sceneCount:sceneFiles.length,narrationSynchronized:true};
+  return {videoPath,audioFile:combinedAudio,subtitlesFile:canBurnSubtitles?subtitlesFile:null,subtitlesBurned:canBurnSubtitles,subtitleStyle:canBurnSubtitles?{...subtitleStyle.summary,maxLines:2,profile:height>=width?'shorts-9:16':'landscape'}:null,subtitlesDisabledInSettings:subtitlesEnabled===false,durationSec:Number(totalDuration.toFixed(3)),sceneDurations:durations,sceneCount:sceneFiles.length,narrationSynchronized:true,clipCount:clipFiles.length,wordCaptions,audioExtras};
 }
 
 // A short silence before the first scene's narration, so players never clip the first word.
 export async function addLeadIn(input,output,seconds=LEAD_IN_SECONDS){
   const ms=Math.round(seconds*1000);
   await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-i',input,'-af',`adelay=${ms}:all=1`,'-c:a','libmp3lame','-q:a','2',output]);
+  return output;
+}
+
+export const SPLIT_MIN_SECONDS=3.6;
+
+// Sound effects made with ffmpeg (no downloads): a soft whoosh for scene changes and
+// a low hit for the final reveal. Made once and kept in sfxDir.
+export async function ensureSfx(dir){
+  await fs.mkdir(dir,{recursive:true});
+  const whoosh=path.join(dir,'whoosh-v1.wav'), hit=path.join(dir,'hit-v1.wav');
+  if(!isUsableFile(whoosh))await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-f','lavfi','-i','anoisesrc=d=0.55:c=pink:a=0.6:r=44100','-af','highpass=f=400,lowpass=f=4500,afade=t=in:st=0:d=0.3,afade=t=out:st=0.3:d=0.25,volume=0.35','-ac','2',whoosh]);
+  if(!isUsableFile(hit))await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-f','lavfi','-i','sine=f=52:d=0.9:r=44100','-f','lavfi','-i','anoisesrc=d=0.12:c=brown:a=0.5:r=44100','-filter_complex','[0:a]afade=t=out:st=0.05:d=0.85,volume=0.9[s];[1:a]lowpass=f=900,volume=0.6[n];[s][n]amix=inputs=2:duration=first:normalize=0,volume=0.7','-ac','2',hit]);
+  return {whoosh,hit};
+}
+
+// Scene-change times (seconds) for the whoosh, and when the final scene starts (hit).
+export function sfxTimes(durations=[]){
+  const ds=durations.map(Number).filter(d=>d>0);const changes=[];let t=0;
+  for(let i=0;i<ds.length-1;i++){t+=ds[i];changes.push(Number(Math.max(0,t-0.25).toFixed(3)));}
+  const hitAt=ds.length>=3?Number((ds.slice(0,-1).reduce((a,b)=>a+b,0)).toFixed(3)):null;
+  return {changes,hitAt,total:ds.reduce((a,b)=>a+b,0)};
+}
+
+export async function mixAudio({narration,music=null,musicVolume=0.12,sfx=null,durations=[],output,shouldCancel=null}){
+  const {changes,hitAt,total}=sfxTimes(durations);
+  const T=Math.max(1,total||0);
+  const args=['-y','-hide_banner','-loglevel','error','-i',narration];
+  const parts=[];const mixIn=['[voice]'];
+  parts.push('[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[voice][key]');
+  let idx=1;
+  if(music){
+    args.push('-stream_loop','-1','-i',music);
+    const v=Math.max(0,Math.min(0.6,Number(musicVolume)||0.12));
+    parts.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:${T.toFixed(3)},asetpts=N/SR/TB,volume=${v.toFixed(3)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0,T-1.5).toFixed(3)}:d=1.5[bed]`);
+    parts.push('[bed][key]sidechaincompress=threshold=0.02:ratio=5:attack=15:release=350[duck]');
+    mixIn.push('[duck]');idx++;
+  }else parts.push('[key]anullsink');
+  if(sfx?.whoosh&&changes.length){
+    args.push('-i',sfx.whoosh);
+    const labels=changes.map((_,k)=>`[w${k}]`).join('');
+    parts.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=${changes.length}${labels}`);
+    changes.forEach((t,k)=>{parts.push(`[w${k}]adelay=${Math.round(t*1000)}:all=1[wd${k}]`);mixIn.push(`[wd${k}]`);});
+    idx++;
+  }
+  if(sfx?.hit&&hitAt!=null){
+    args.push('-i',sfx.hit);
+    parts.push(`[${idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${Math.round(hitAt*1000)}:all=1[hd]`);mixIn.push('[hd]');idx++;
+  }
+  parts.push(`${mixIn.join('')}amix=inputs=${mixIn.length}:duration=first:normalize=0:dropout_transition=0,alimiter=limit=0.95[out]`);
+  args.push('-filter_complex',parts.join(';'),'-map','[out]','-c:a','aac','-b:a','160k','-t',T.toFixed(3),output);
+  await run(ffmpegPath,args,{shouldCancel});
   return output;
 }

@@ -8,7 +8,10 @@ test('a short pause comes before the first word', () => {
 });
 
 test('engagement extras are on by default and can be turned off', () => {
-  assert.deepEqual(engagementSettings(undefined), {motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: ''});
+  assert.deepEqual(engagementSettings(undefined), {motion: true, hookTitle: true, progressBar: true, endCta: true, ctaText: '', strongHook: true, loopEnding: true, learnFromAnalytics: true, targetSeconds: 40, storyParts: 1, twoShots: true, music: true, musicVolume: 12, sfx: true, wordCaptions: true, brandColor: '#E60033'});
+  assert.equal(engagementSettings({targetSeconds: 500, storyParts: 9, brandColor: 'nope', musicVolume: -3}).targetSeconds, 90);
+  assert.equal(engagementSettings({storyParts: 9}).storyParts, 5);
+  assert.equal(engagementSettings({brandColor: 'nope'}).brandColor, '#E60033');
   const off = engagementSettings({motion: false, hookTitle: false, progressBar: false, endCta: false, ctaText: '  Hi   there '});
   assert.equal(off.motion || off.hookTitle || off.progressBar || off.endCta, false);
   assert.equal(off.ctaText, 'Hi there');

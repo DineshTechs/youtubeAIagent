@@ -1,3 +1,4 @@
+import {scoreHook,startsWithOverusedOpener} from './retention.js';
 function normalizeForCompare(value) {
   return String(value || '')
     .normalize('NFKC')
@@ -119,7 +120,25 @@ export function hookFit(hook,narration){
   return {words:String(hook||'').trim().split(/\s+/).filter(Boolean).length,shared:shared.length,ratio:h.size?shared.length/h.size:0};
 }
 export const MIN_HOOK_WORDS=6;
-export function chooseHook({original,optimized,story,language='English'}){
+// Rank every candidate (story hook, YouTube-skill hook and its alternatives) and keep
+// the best one that is in the right language, long enough and about this story.
+// With avoidOverused, openings like "क्या आप जानते हैं" / "Did you know" lose points.
+export function chooseHook({original,optimized,alternatives=[],story,language='English',avoidOverused=false}){
+  const base=chooseHookPair({original,optimized,story,language});
+  if(!avoidOverused&&!alternatives.length)return base;
+  const narration=(story?.scenes||[]).map(sc=>sc?.narration||'').join(' ');
+  const lang=String(language).toLowerCase();
+  const rightLanguage=t=>(!lang.startsWith('hindi')||/[\u0900-\u097f]/u.test(t))&&(!lang.startsWith('english')||(/[a-z]/i.test(t)&&!/[\u0900-\u097f]/u.test(t)));
+  const ok=t=>{const f=hookFit(t,narration);return t&&rightLanguage(t)&&f.words>=MIN_HOOK_WORDS&&f.shared>=2&&f.ratio>=0.3;};
+  const pool=[{hook:base.hook,source:base.source},{hook:cleanHook(original),source:'story'},{hook:cleanHook(optimized),source:'optimized'},...alternatives.map(a=>({hook:cleanHook(typeof a==='string'?a:(a?.text||a?.hook||'')),source:'alternative'}))]
+    .filter((c,i,arr)=>c.hook&&arr.findIndex(d=>d.hook===c.hook)===i&&(c.hook===base.hook||ok(c.hook)));
+  const score=c=>scoreHook(c.hook,{narration,contentWords})-(avoidOverused?0:(startsWithOverusedOpener(c.hook)?-4:0))+(c.hook===base.hook?0.25:0);
+  const ranked=pool.map(c=>({...c,score:score(c)})).sort((a,b)=>b.score-a.score);
+  const best=ranked[0];
+  if(!best||best.hook===base.hook)return {...base,ranked};
+  return {hook:best.hook,source:best.source,reason:`ranked best of ${ranked.length} hooks (score ${best.score} vs ${ranked.find(r=>r.hook===base.hook)?.score ?? 'n/a'})${startsWithOverusedOpener(base.hook)?'; the other one starts with an overused opening':''}`,ranked};
+}
+function chooseHookPair({original,optimized,story,language='English'}){
   const o=cleanHook(original),x=cleanHook(optimized);
   const narration=(story?.scenes||[]).map(sc=>sc?.narration||'').join(' ');
   const lang=String(language).toLowerCase();

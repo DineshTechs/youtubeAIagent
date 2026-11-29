@@ -1,3 +1,4 @@
+import {titleWithPart} from '../../utils/retention.js';
 // YouTube publishing. Every channel profile (Series) has its own OAuth client,
 // connected channel and upload defaults — nothing comes from .env.
 import path from 'node:path';
@@ -58,7 +59,7 @@ export async function handleCallback(code,state){
   return {...channel,profileName:s.name};
 }
 // Valid access token for this profile, refreshing and re-saving when needed.
-async function accessTokenFor(series){
+export async function accessTokenFor(series){
   const c=credentialsOf(series.youtubeAccount);let tokens=tokensOf(series.youtubeAccount);
   if(!tokens)throw new PublishError(`Connect the "${series.name}" profile to its YouTube channel first.`);
   if(needsRefresh(tokens)){
@@ -102,6 +103,9 @@ function finalMetadata(ctx,seo,opts){
   const base=buildUploadMetadata({story,video,settings,profileName:series?.name,opts,seo});
   const focusKeyword=seo?.focusKeyword||settings.seoKeywords[0]||'';
   const meta=applySeoRules(base,{focusKeyword,isShort,hashtags:[...settings.hashtags,...(seo?.hashtags||[])]});
+  // Multi-part stories keep "| Part 2" in the YouTube title (unless the user typed their own title).
+  const arc=story?.pipelineData?.arc;
+  if(arc&&Number(arc.parts)>1&&!opts?.title)meta.title=titleWithPart(meta.title,arc,series?.language||'');
   return {meta,report:seoReport(meta,{focusKeyword,isShort}),focusKeyword};
 }
 function seoSummary(seo,error,focusKeyword){return {focusKeyword,searchQueries:seo?.searchQueries||[],generatedAt:seo?.generatedAt||null,source:seo?.source||null,language:seo?.language||null,error};}

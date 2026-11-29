@@ -21,6 +21,10 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
+import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
+import {channelInsights} from '../services/analytics/analyticsService.js';
+import {wordCaptionsAss} from '../utils/wordCaptions.js';
+import {pickTrack} from '../services/media/musicLibrary.js';
 import {imageFingerprint,fingerprintDistance,NEAR_DUPLICATE_DISTANCE,variationPrompt} from '../utils/imageSimilarity.js';
 import {spawn} from 'node:child_process';
 import ffmpegStatic from 'ffmpeg-static';
@@ -140,14 +144,25 @@ async function processJob(job){
       const aiProvider=await getActiveProvider();
       await updateJob(jobId,7,'AI_PROVIDER',aiProvider.chain?.length>1?`Script AI in priority order: ${aiProvider.chain.join(' → ')} (the next is tried if one fails).`:`Using ${aiProvider.chain?.[0]||job.payload?.aiProvider||'active'} AI provider.`);
       const recentStories=await Story.find({seriesId:series._id}).sort({createdAt:-1}).limit(12).select('title topic').lean();
+      // Retention settings for the script: hook rules, length, loop ending, multi-part stories
+      // and what worked on this channel before (from YouTube stats).
+      const engStory=engagementSettings((await getAISettings()).video?.engagement);
+      const previousStory=await Story.findOne({seriesId:series._id}).sort({createdAt:-1}).select('title topic scenes pipelineData').lean();
+      const arc=job.payload?.topic?nextPart({storyParts:engStory.storyParts}):nextPart({storyParts:engStory.storyParts,previous:previousStory});
+      let insights='';
+      if(engStory.learnFromAnalytics){try{insights=(await channelInsights(series._id))?.summary||'';}catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Channel stats not used this time: ${e.message}`}}});}}
+      channelProfile={...channelProfile,retention:retentionPlan(engStory,{arc,insights,language:channelProfile.language||series.language})};
+      if(arc.parts>1)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:arc.continues?`Multi-part story: writing part ${arc.part} of ${arc.parts}, continuing “${arc.previousTitle}”.`:`Multi-part story: starting a new story (part 1 of ${arc.parts}).`}}});
+      if(insights)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Using what worked on this channel: ${insights.slice(0,300)}`}}});
       // Topic: typed by the user, else the profile's topic source (topic queue and/or current trends).
       let chosen={topic:job.payload?.topic||null,source:'user'};
+      if(!chosen.topic&&arc.continues&&arc.topic)chosen={topic:arc.topic,source:'series-part'};
       if(!chosen.topic){
         chosen=await traceStage(jobId,'TOPIC_SELECTION',{topicSource:channelProfile?.content?.topicSource||'queue-then-trending',trendRegion:channelProfile?.content?.trendRegion||'IN'},()=>chooseTopic(series,{provider:aiProvider}));
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:chosen.topic?`Topic (${chosen.source}${chosen.idea?.trend?`, trend "${chosen.idea.trend}"`:''}): ${chosen.topic}`:`Topic chosen by the AI. ${chosen.note||''}`,level:'info'}}});
       }
       const generationTopic=chosen.topic||null;
-      const storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
+      const storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||engStory.targetSeconds||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
       // Move to the next queued topic only once the script exists, so a failed attempt keeps its topic.
       if(chosen.advanceQueue){const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(Number(series.topicCursor||0)+1)%Math.max(1,n)}});}
       await assertNotCancelled(jobId,null);
@@ -172,10 +187,13 @@ async function processJob(job){
       const requestedLanguage=job.payload?.language||series.language||'English';
       // The skill's hook is written from the topic only: use it only if it is in the right
       // language, long enough and about what the narration actually says.
-      const hookChoice=chooseHook({original:originalHook,optimized:optimizedHook,story:storyData,language:requestedLanguage});
+      const hookChoice=chooseHook({original:originalHook,optimized:optimizedHook,alternatives:(youtubeOptimization.script?.hooks||[]).slice(0,5),story:storyData,language:requestedLanguage,avoidOverused:engStory.strongHook});
       storyData.hook=hookChoice.hook;
-      await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Opening hook: using the ${hookChoice.source==='optimized'?'YouTube-skill':"story's own"} hook (${hookChoice.reason}).`}}});
+      await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Opening hook: using the ${hookChoice.source==='optimized'?'YouTube-skill':hookChoice.source==='alternative'?'best-scoring alternative':"story's own"} hook (${hookChoice.reason}).`}}});
       const openingHookResult=applyOpeningHook(storyData,requestedLanguage);
+      // Remember the music mood and the story part on the story itself.
+      if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
+      storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:openingHookResult.applied?(openingHookResult.inserted?`Opening hook inserted into spoken scene 1 narration (${requestedLanguage}).`:'Opening hook already present in scene 1 narration.'):`Opening hook not inserted: ${openingHookResult.reason}`,level:openingHookResult.applied?'info':'warning'}}});
       const qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
       await updateJob(jobId,22,'SCRIPT_QA',`Script QA ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}). YouTube Skills: ${youtubeOptimization.successCount}/${youtubeOptimization.totalSkills} completed, ${youtubeOptimization.skippedCount} skipped, ${youtubeOptimization.failedCount} failed.`);
@@ -512,6 +530,48 @@ async function processJob(job){
     await Video.findByIdAndUpdate(video._id,{$set:{mediaAssetDetails:assetDetails}});
     await updateJob(jobId,58,'ASSETS_GENERATING',`All ${sceneFiles.length} scene assets validated and ready for rendering.`);
 
+    // Second shot per scene (Settings → Engagement → Two pictures per scene): the same
+    // moment from another camera angle, so the picture changes every 2-3 seconds. It must
+    // pass the same text check as every scene image; if it cannot, the scene simply
+    // keeps one picture (the video never fails because of a second shot).
+    const engMedia=engagementSettings(aiMedia.video?.engagement);
+    const extraShots=sceneFiles.map(()=>null);
+    if(engMedia.twoShots){
+      const strictTextQa=String(process.env.IMAGE_TEXT_QA_STRICT||'true').toLowerCase()!=='false';
+      const maxOcrRetries=Math.max(0,Math.min(3,Number(aiMedia.quality?.ocrMaxRetries??2)));
+      const imgOpts={width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize};
+      let made=0,reused=0;const skipped=[];
+      for(let i=0;i<sceneFiles.length;i++){
+        await assertNotCancelled(jobId,video._id,attempt);
+        const main=sceneFiles[i];const pB=main.replace(/(\.[a-z0-9]+)$/i,'-b$1');const note=`${pB}.json`;
+        try{
+          const mainStat=await fs.stat(main);const key=`${path.basename(main)}:${mainStat.size}:${Math.round(mainStat.mtimeMs)}`;
+          let saved=null;try{saved=JSON.parse(await fs.readFile(note,'utf8'));}catch{}
+          if(saved?.key===key){try{const st=await fs.stat(pB);if(st.size>1000){if(useMockImages||!(await inspectImageText(pB,{strict:strictTextQa,minWords:2,language:channelProfile?.language||series.language})).suspicious){extraShots[i]=pB;reused++;continue;}}}catch{}}
+          const basePrompt=String(assetDetails[i]?.imagePromptUsed||assetDetails[i]?.prompt||story.scenes[i]?.visualPrompt||'');
+          let prompt=variationPrompt(basePrompt,i+1);const seen=[];let ok=false;
+          await fs.rm(pB,{force:true}).catch(()=>{});
+          for(let a=0;a<=maxOcrRetries;a++){
+            const out=useMockImages?await generateMockImage(story.scenes[i]?.visualPrompt||'',pB):await generateImage(prompt,pB,null,imgOpts);
+            if(out&&path.resolve(String(out))!==path.resolve(pB))await fs.copyFile(String(out),pB);
+            await normalizeSceneImage(pB);
+            if(useMockImages){ok=true;break;}
+            const qa=await inspectImageText(pB,{strict:strictTextQa,minWords:2,language:channelProfile?.language||series.language});
+            if(!qa.suspicious){ok=true;break;}
+            seen.push(...(qa.strongWords||[]),...(qa.reviewWords||[]));
+            prompt=buildCleanImageRetryPrompt(variationPrompt(basePrompt,i+1),{maxChars:promptLimitFor(selectedImageProvider),promptStyle:imagePromptStyle,readWords:seen});
+          }
+          if(!ok){skipped.push(`${i+1} (text in the picture)`);await fs.rm(pB,{force:true}).catch(()=>{});continue;}
+          if(!useMockImages&&fingerprintDistance(await imageFingerprint(pB),await imageFingerprint(main))<=NEAR_DUPLICATE_DISTANCE){skipped.push(`${i+1} (same as the first picture)`);await fs.rm(pB,{force:true}).catch(()=>{});continue;}
+          await validateImageAsset(pB,expectedMode,i+1);
+          await fs.writeFile(note,JSON.stringify({key,prompt,madeAt:new Date().toISOString()}),'utf8');
+          extraShots[i]=pB;made++;
+          await updateJob(jobId,58,'ASSETS_GENERATING',`Second picture ${i+1}/${sceneFiles.length} ready.`);
+        }catch(e){if(String(e?.message||'').toLowerCase().includes('cancel'))throw e;skipped.push(`${i+1} (${String(e.message).slice(0,120)})`);await fs.rm(pB,{force:true}).catch(()=>{});}
+      }
+      await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:skipped.length?'warning':'info',message:`Second pictures: ${made} made, ${reused} reused${skipped.length?`; scenes kept one picture: ${skipped.join(', ')}`:''}.`}}});
+    }
+
     await assertNotCancelled(jobId,video._id,attempt);
     const audio=path.join(base,'narration.mp3');
     const sceneAudioDir=path.join(base,'scene-narration');
@@ -613,21 +673,37 @@ async function processJob(job){
     const profileSubtitles={enabled:profileVisual.subtitles==='on'?true:profileVisual.subtitles==='off'?false:(aiMedia.video?.subtitlesEnabled??true),position:['bottom','center','top'].includes(profileVisual.subtitlePosition)?profileVisual.subtitlePosition:(aiMedia.video?.subtitlePosition||'bottom')};
     // Engagement extras (Settings → Output → Engagement): motion, hook text, progress bar, call to action.
     const eng=engagementSettings(aiMedia.video?.engagement);
-    let overlaysFile=null;
+    const storyLanguage=channelProfile?.narration?.language||series?.language||'';
+    const arcNow=story.pipelineData?.arc||null;
+    let overlaysFile=null,captionsAssFile=null,musicFile=null;
+    // Word-by-word captions (karaoke style) instead of two-line blocks.
+    if(eng.wordCaptions&&profileSubtitles.enabled!==false){
+      try{const ass=wordCaptionsAss({scenes:story.scenes,durations:sceneDurations,width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fontName:captionFont(aiMedia.video?.subtitleFontName||'Nirmala UI'),fontSizePx:aiMedia.video?.subtitleFontSize??38,position:profileSubtitles.position,offsetPct:aiMedia.video?.subtitleOffsetPct??7,highlight:'#FFD400',leadIn:LEAD_IN_SECONDS});if(ass){captionsAssFile=path.join(base,'captions-words.ass');await fs.writeFile(captionsAssFile,ass,'utf8');}}
+      catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Word-by-word captions skipped (normal captions used): ${e.message}`}}});}
+    }
+    // Background music matched to the story's mood, from your music library.
+    if(eng.music){
+      try{const track=await pickTrack(storyMood(story),String(video._id));
+        if(track){musicFile=track.path;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Background music: ${track.name} (${track.mood}${track.exactMood?'':`; no track for mood “${storyMood(story)}”`}).`}}});}
+        else await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'No background music: add tracks in Settings → Video output → Background music.'}}});
+      }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Background music skipped: ${e.message}`}}});}
+    }
     try{
       const total=sceneDurations.reduce((a,b)=>a+Number(b||0),0);
       const ass=overlayAss({width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fontName:captionFont(aiMedia.video?.subtitleFontName||'Nirmala UI'),captionsAt:profileSubtitles.position,total,
-        hookText:eng.hookTitle?onScreenHook({hook:story.hook,title:story.title,spoken:story.scenes?.[0]?.narration||'',captionsOn:aiMedia.video?.subtitlesEnabled!==false}):'',hookEnd:Math.min(3.2,Number(sceneDurations[0]||3)-0.1),
-        ctaText:eng.endCta?(eng.ctaText||defaultCta(channelProfile?.narration?.language||series?.language||'')):''});
+        hookText:eng.hookTitle?onScreenHook({hook:story.hook,title:story.title,spoken:story.scenes?.[0]?.narration||'',captionsOn:profileSubtitles.enabled!==false}):'',hookEnd:Math.min(3.2,Number(sceneDurations[0]||3)-0.1),
+        ctaText:eng.endCta?(arcNow&&arcNow.part<arcNow.parts?nextPartCta(arcNow.part,storyLanguage):(eng.ctaText||defaultCta(storyLanguage))):'',brandColor:eng.brandColor});
       if(ass){overlaysFile=path.join(base,'overlays.ass');await fs.writeFile(overlaysFile,ass,'utf8');}
     }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Engagement text overlay skipped: ${e.message}`}}});}
     let lastProgress=-1;
-    const rendered=await traceStage(jobId,'FFMPEG_RENDER',{videoId:video._id,sceneCount:sceneFiles.length,audioFile:audio,sceneAudioFiles,sceneDurations,subtitlesFile:srt,outDir:base},()=>renderVideo({videoId:video._id,sceneFiles,sceneAudioFiles,sceneDurations,audioFile:audio,subtitlesFile:srt,outDir:base,width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fps:VIDEO_FPS,imageFit:IMAGE_FIT,subtitlesEnabled:profileSubtitles.enabled,subtitleFontSize:aiMedia.video?.subtitleFontSize||38,subtitleMarginV:aiMedia.video?.subtitleMarginV||85,subtitleFontName:aiMedia.video?.subtitleFontName||'Nirmala UI',subtitlePosition:profileSubtitles.position,subtitleOffsetPct:aiMedia.video?.subtitleOffsetPct??7,engagement:eng,overlaysFile,shouldCancel:async()=>{const state=await GenerationJob.findById(jobId).select('status cancelRequested').lean();return !state||state.status==='CANCELLED'||Boolean(state.cancelRequested);},onProgress:p=>{
+    const rendered=await traceStage(jobId,'FFMPEG_RENDER',{videoId:video._id,sceneCount:sceneFiles.length,audioFile:audio,sceneAudioFiles,sceneDurations,subtitlesFile:srt,outDir:base},()=>renderVideo({videoId:video._id,sceneFiles,sceneAudioFiles,sceneDurations,audioFile:audio,subtitlesFile:srt,outDir:base,width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fps:VIDEO_FPS,imageFit:IMAGE_FIT,subtitlesEnabled:profileSubtitles.enabled,subtitleFontSize:aiMedia.video?.subtitleFontSize||38,subtitleMarginV:aiMedia.video?.subtitleMarginV||85,subtitleFontName:aiMedia.video?.subtitleFontName||'Nirmala UI',subtitlePosition:profileSubtitles.position,subtitleOffsetPct:aiMedia.video?.subtitleOffsetPct??7,engagement:eng,overlaysFile,extraShots,captionsAssFile,musicFile,sfxDir:path.resolve('storage','sfx'),shouldCancel:async()=>{const state=await GenerationJob.findById(jobId).select('status cancelRequested').lean();return !state||state.status==='CANCELLED'||Boolean(state.cancelRequested);},onProgress:p=>{
       const progress=65+Math.round(p*.25);
       if(progress===lastProgress)return;
       lastProgress=progress;
       GenerationJob.findByIdAndUpdate(jobId,{$set:{progress,step:'VIDEO_RENDERING',lastHeartbeatAt:new Date()}}).catch(()=>{});
     }}),{renderer:'ffmpeg'});
+    if(rendered?.audioExtras?.error)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Music / sound effects skipped (narration only): ${rendered.audioExtras.error.slice(0,300)}`}}});
+    else if(rendered?.audioExtras?.music||rendered?.audioExtras?.sfx)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Sound: ${[rendered.audioExtras.music?`music “${rendered.audioExtras.music}”`:'',rendered.audioExtras.sfx?'scene-change sound effects':''].filter(Boolean).join(' + ')}. Pictures on screen: ${rendered.clipCount}.`}}});
 
     await assertNotCancelled(jobId,video._id,attempt);
     await Video.findByIdAndUpdate(video._id,{$set:{renderPath:rendered.videoPath,durationSec:rendered.durationSec}});

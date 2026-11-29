@@ -1,3 +1,4 @@
+import {retentionDirectives} from '../utils/retention.js';
 const asText=(value,fallback='')=>String(value??'').trim()||fallback;
 export const HOOK_STYLES=['Curiosity','Question','Surprise','Emotional','Problem / Solution'];
 export const DEFAULT_DURATION_SEC=55;
@@ -54,5 +55,8 @@ export function profileDirectives(profile={}){
   if(cta&&cta!=='Natural and relevant to the channel')out.push(`End the final scene with this call to action, phrased naturally in the video language: ${cta}.`);
   const avoid=Array.isArray(profile?.editorial?.avoidTopics)?profile.editorial.avoidTopics.filter(Boolean):[];
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
+  // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).
+  const r=retentionDirectives(profile?.retention);
+  if(r)out.push(r);
   return out.join(' ');
 }
