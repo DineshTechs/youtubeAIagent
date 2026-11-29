@@ -40,8 +40,42 @@ export const CLEAN_IMAGE_CORRECTION = 'STRICT CLEAN-IMAGE CORRECTION: the previo
 
 export const FLUX_RETRY_SUFFIX = 'Simple uncluttered background, plain unmarked surfaces, soft natural light.';
 
-export function buildCleanImageRetryPrompt(basePrompt, { maxChars = null, promptStyle = 'standard' } = {}) {
-  const base = String(basePrompt || '').replace(/\s+/g, ' ').trim();
+// ---- Why the same scene keeps getting text ----------------------------------
+// FLUX draws words that appear in the prompt ("life lessons" → a sign saying
+// "Lessons") and fills boards, books, screens and price tags with lettering. A retry
+// with the same prompt just draws them again, so each retry removes:
+//  - the words OCR actually read, when they are in the prompt;
+//  - idea words that get drawn as titles (lessons, tips, rules, secrets…);
+//  - prices, and objects that carry writing (replaced by plain versions).
+// The OCR check itself is unchanged: the new picture must still pass it.
+const CONCEPT_WORDS = /\b(?:(?:life\s+)?lessons?|tips?|rules?|secrets?|steps?|quotes?|messages?|advice|morals?|mottos?|mantras?|tricks?|hacks?|facts?)\b/gi;
+const PRICE = /(?:\s+(?:of|for|at|costing)\s+)?(?:[£$€₹¥]\s?\d[\d,.]*|\b\d[\d,.]*\s?(?:rupees?|rs\.?|dollars?|pounds?|euros?|%)(?=\W|$))/gi;
+const TEXT_CARRIERS = [
+  [/\b(?:black|white|chalk|notice|menu|score)\s*boards?\b/gi, 'plain wall'],
+  [/\b(?:price\s*tags?|receipts?|tickets?|labels?|menus?|certificates?|diplomas?|calendars?|maps?|charts?|graphs?|diagrams?)\b/gi, ''],
+  [/\b(?:open\s+)?(?:books?|notebooks?|diar(?:y|ies)|textbooks?|pages?|documents?|papers?|newspapers?|magazines?|letters?|notes?|scrolls?|files?)\b/gi, 'plain closed folder'],
+  [/\b(?:laptops?|computer\s+screens?|screens?|monitors?|phones?|smartphones?|tablets?|tv|television)\b/gi, 'dark switched-off device'],
+  [/\b(?:shop\s*fronts?|storefronts?|signs?|signage|posters?|billboards?|banners?|boxes|packages?|packaging|bottles?|jars?|products?)\b/gi, 'plain unmarked object']
+];
+export function removeTextMagnets(prompt, readWords = []) {
+  let p = String(prompt || '');
+  for (const w of readWords) {
+    const word = String(w?.text ?? w ?? '').replace(/[^\p{L}]/gu, '');
+    if (word.length < 3) continue;
+    const stem = word.toLowerCase().replace(/(?:es|s)$/, '');
+    if (stem.length >= 3) p = p.replace(new RegExp(`\\b${stem}\\w*\\b`, 'gi'), ' ');
+  }
+  p = p.replace(PRICE, ' ').replace(CONCEPT_WORDS, ' ');
+  for (const [re, plain] of TEXT_CARRIERS) p = p.replace(re, plain);
+  return p.replace(/\b(?:a|an|the|of|with|about|showing|reading|holding)\s+(?=[,.;]|$)/gi, ' ')
+    .replace(/\b(?:a|an|the)\s+(?=(?:of|on|in|at|with|to|for|beside|near)\b)/gi, '')
+    .replace(/\ban\s+(?=(?:plain|dark)\b)/gi, 'a ')
+    .replace(/(?:plain closed folder[\s,and]*){2,}/gi, 'plain closed folder ')
+    .replace(/\s+([,.;])/g, '$1').replace(/([,.;])(?:\s*[,.;])+/g, '$1').replace(/\s{2,}/g, ' ').trim();
+}
+
+export function buildCleanImageRetryPrompt(basePrompt, { maxChars = null, promptStyle = 'standard', readWords = null } = {}) {
+  const base = (readWords ? removeTextMagnets(basePrompt, readWords) : String(basePrompt || '')).replace(/\s+/g, ' ').trim();
   if (promptStyle === 'flux') {
     // No correction/instruction words at all for FLUX; they get drawn.
     const limit = maxChars || 2000;

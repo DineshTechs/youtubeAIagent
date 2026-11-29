@@ -422,6 +422,7 @@ async function processJob(job){
           try {
             const strictTextQa=String(process.env.IMAGE_TEXT_QA_STRICT||'true').toLowerCase()!=='false';
             const cleanRetryBasePrompt=usedPrompt;
+            const seenTextWords=[];
             const maxOcrRetries=Math.max(0,Math.min(3,Number(aiMedia.quality?.ocrMaxRetries??2)));
             for(let qaAttempt=0;qaAttempt<=maxOcrRetries;qaAttempt++){
               imageTextQa=await inspectImageText(p,{strict:strictTextQa,minWords:2,language:channelProfile?.language||series.language});
@@ -432,7 +433,22 @@ async function processJob(job){
               await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:`Scene ${sceneNumber}: OCR read text in the image (${imageTextQa.reason}; ${ocrSummary(imageTextQa)}). Regenerating image, attempt ${qaAttempt+1}/${maxOcrRetries}.`,level:'warning'}}});
               // Rebuild from the original scene prompt (no stacking) and keep within the
               // provider's prompt limit; the clean-image correction is placed first.
-              const retryPrompt=buildCleanImageRetryPrompt(cleanRetryBasePrompt,{maxChars:promptLimitFor(selectedImageProvider),promptStyle:imagePromptStyle});
+              // Each retry takes out what was drawn as text (see removeTextMagnets). The last
+              // retry also asks the AI to describe the same moment without any object that
+              // carries writing, because the scene itself may be about a sign, book or price.
+              seenTextWords.push(...(imageTextQa.strongWords||[]),...(imageTextQa.reviewWords||[]));
+              let retryBase=cleanRetryBasePrompt;
+              if(qaAttempt===maxOcrRetries-1){
+                try{
+                  const rewriter=await getActiveProvider();
+                  if(rewriter&&typeof rewriter.generateJson==='function'){
+                    const r=await rewriter.generateJson('You rewrite image prompts so the picture has NO readable writing anywhere. Keep the same people, action, place, mood and style of the scene. Remove or replace every object that normally carries writing (signs, boards, books, pages, screens, phones, price tags, packaging, posters, shop fronts, labels, money with numbers). Do not mention text, words, letters or writing at all, not even to forbid them. Describe one moment in English, at most 90 words. Return JSON {"visualPrompt":"..."}.',{scene:limitPromptText(scene.visualPrompt,700),narrationMeaning:limitPromptText(scene.narration,300),currentPrompt:limitPromptText(cleanRetryBasePrompt,900),wordsThatAppearedInTheImage:[...new Set(seenTextWords.map(w=>w.text))].slice(0,12)},'Text-free image prompt rewrite');
+                    const v=String(r?.visualPrompt||'').trim();
+                    if(v.length>=30){retryBase=v;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: the scene was re-described without objects that carry writing for the last try.`}}});}
+                  }
+                }catch(rewriteError){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: could not re-describe the scene (${rewriteError.message}); trying with the cleaned prompt.`}}});}
+              }
+              const retryPrompt=buildCleanImageRetryPrompt(retryBase,{maxChars:promptLimitFor(selectedImageProvider),promptStyle:imagePromptStyle,readWords:seenTextWords});
               let retryPath;
               try{ retryPath=await generateImage(retryPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize}); }
               catch(providerError){ const e=new Error(`Scene ${sceneNumber} clean-image regeneration ${qaAttempt+1}/${maxOcrRetries} failed at the image provider (OCR itself worked): ${providerError.message}`); e.code='IMAGE_PROVIDER_FAILED'; throw e; }

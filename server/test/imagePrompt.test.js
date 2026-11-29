@@ -105,3 +105,14 @@ test('standard (OpenAI/Gemini) prompt keeps its explicit no-text rule', () => {
   assert.match(prompt, /ABSOLUTELY NO VISIBLE TEXT/);
   assert.doesNotMatch(prompt, /[ऀ-ॿ]|Never Quit/u);
 });
+
+test('text retries remove what was drawn as text, idea words, prices and writing-carrying objects', async () => {
+  const {removeTextMagnets, buildCleanImageRetryPrompt: retry} = await import('../src/utils/imagePrompt.js');
+  const p = 'An old man teaching life lessons to his grandson beside a blackboard, a price tag of £30 on a shop shelf, an open book on the table. Warm cinematic light.';
+  const out = removeTextMagnets(p, [{text: 'Lessons', confidence: 93}, {text: '£30', confidence: 78}]);
+  assert.doesNotMatch(out, /lesson|£|30|blackboard|price|book/i);
+  assert.match(out, /old man teaching/); assert.match(out, /grandson/); assert.match(out, /Warm cinematic light/);
+  const flux = retry(p, {maxChars: 2000, promptStyle: 'flux', readWords: [{text: 'Lessons'}]});
+  assert.doesNotMatch(flux, /lesson/i);
+  assert.equal(retry(p, {maxChars: 2000, promptStyle: 'flux'}).includes('lessons'), true, 'without OCR words the old behaviour is kept');
+});
