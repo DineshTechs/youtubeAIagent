@@ -6,6 +6,8 @@ const schema = new mongoose.Schema({
   skippedAt:{type:Date,default:null},
   // Narration check (audio complete, one voice, says the scene text): see narrationCheck.js.
   narrationCheck:{type:mongoose.Schema.Types.Mixed,default:null},
+  // Which provider and voice spoke the video; backup=true when the main one failed.
+  narrationVoice:{type:mongoose.Schema.Types.Mixed,default:null},
   statusHistory:[{status:String,at:{type:Date,default:Date.now},message:String,attempt:{type:Number,default:0},source:{type:String,default:'VIDEO'}}],
   durationSec:Number, renderPath:String, thumbnailPath:String, youtubeVideoId:String, scheduledAt:Date, youtubeMetadata:mongoose.Schema.Types.Mixed, pendingSceneEdit:mongoose.Schema.Types.Mixed,
   // prompt/promptKey/generatedAt describe what the image was MADE from (kept when reused);

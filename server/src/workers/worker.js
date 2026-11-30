@@ -25,6 +25,7 @@ import {scriptShape} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
+import {providerKnowsGender} from '../utils/voiceGender.js';
 import {charactersForScene,ensureClosingLine} from '../utils/characterRules.js';
 import {pickTrack} from '../services/media/musicLibrary.js';
 import {imageFingerprint,fingerprintDistance,NEAR_DUPLICATE_DISTANCE,variationPrompt} from '../utils/imageSimilarity.js';
@@ -651,7 +652,9 @@ async function processJob(job){
         if(story.scenes[i]) story.scenes[i].durationSec=duration;
       }
         });
-        if(vi>0)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Narration recorded by ${voiceProvider.name} (backup provider #${vi+1}) for all scenes.`}}});
+        const gender=channelProfile?.narration?.gender||'';
+        await Video.findByIdAndUpdate(video._id,{$set:{narrationVoice:{provider:voiceProvider.id,providerName:voiceProvider.name,voice:speechVoice?.voice||'',backup:vi>0,mainProvider:ttsChain[0]?.name||'',mainError:voiceFailures[0]||'',gender,genderKept:vi>0?Boolean(gender&&providerKnowsGender(voiceProvider.id)):true}}});
+        if(vi>0)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Narration recorded by ${voiceProvider.name} (backup provider #${vi+1}) for all scenes, voice ${speechVoice?.voice||'provider default'}${gender?(providerKnowsGender(voiceProvider.id)?` (${gender} voice, as the profile asks)`:` — this provider cannot pick a ${gender} voice automatically`):' — set the narrator (male/female) in the profile so backups keep it'}. Listen before publishing.`}}});
         break;
        }catch(e){
         if(e?.code==='JOB_CANCELLED')throw e;

@@ -65,6 +65,9 @@ export function autopilotProblems(video,settings){
   const score=Number(video.qa?.score);
   if(Number.isFinite(score)&&score<settings.minQaScore){const warns=checks.filter(c=>c.status==='WARN');problems.push(`Quality score ${score} is below your Autopilot minimum of ${settings.minQaScore}${warns.length?` (warnings: ${named(warns)})`:''}.`);}
   if(settings.blockStaleImages){const stale=(video.mediaAssetDetails||[]).filter(a=>a.stale).map(a=>a.sceneNumber);if(stale.length)problems.push(`Scene ${stale.join(', ')} image may not match the narration.`);}
+  // A backup narration provider spoke the video with a voice the profile did not choose.
+  const nv=video.narrationVoice;
+  if(nv?.backup&&!nv.genderKept)problems.push(`Narrated by the backup ${nv.providerName||nv.provider} (voice ${nv.voice||'default'}) because ${nv.mainProvider||'the main narration provider'} failed${nv.mainError?`: ${String(nv.mainError).replace(/^[^:]+:\s*/,'').slice(0,160)}`:''}. The voice may differ from the one you chose; listen before publishing.`);
   if(!video.renderPath)problems.push('There is no finished video file.');
   return problems;
 }

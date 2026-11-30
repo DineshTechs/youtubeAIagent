@@ -1,3 +1,4 @@
+import {genderVoice} from '../../utils/voiceGender.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -199,7 +200,9 @@ async function generateImageWith(prompt, outFile, options = {}) {
 }
 
 // A channel profile may pick its own voice per narration provider (blank = Settings default).
-function profileVoice(profile, provider) { return String(profile?.voices?.[provider] || '').trim(); }
+// The profile's own voice for this provider; else, when the profile sets a narrator
+// gender, a voice of that gender (so a backup provider never switches male → female).
+function profileVoice(profile, provider) { return String(profile?.voices?.[provider] || '').trim() || genderVoice(provider, profile?.gender, profile?.language); }
 
 // Which voice generateSpeech will use right now (provider, model, voice), so saved
 // scene narration made with another voice is not mixed into the same video.
