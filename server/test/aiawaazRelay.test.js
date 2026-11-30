@@ -79,3 +79,13 @@ test('a saved voice name is turned into its AI Awaaz voice reference', async () 
   assert.equal(audio.length, 2000);
   assert.equal(calls.at(-1).arguments.voice, 'platform:5316');
 });
+
+test('AI Awaaz maintenance page fails at once with a clear message (no minutes of retries)', async () => {
+  const {createMcpClient} = await import('../src/services/media/mcpTts.js');
+  let calls = 0;
+  const page = '<html><body><h1>We’re shifting into a bigger studio.</h1><p>Doors open by 6:00 AM</p></body></html>';
+  const fetchImpl = async () => { calls++; return {status: 503, ok: false, headers: {get: k => ({'content-type': 'text/html; charset=utf-8', 'retry-after': '12000'})[k.toLowerCase()]}, text: async () => page}; };
+  const client = createMcpClient({url: 'https://relay.example/api/mcp', apiKey: 'k', sleep: async () => { throw new Error('should not wait'); }}, fetchImpl);
+  await assert.rejects(client.request ? client.request('tools/list', {}) : client.listTools(), e => /temporarily offline .*open by 6:00 AM/.test(e.message) && e.offline === true);
+  assert.equal(calls, 1);
+});

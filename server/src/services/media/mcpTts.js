@@ -18,6 +18,7 @@ export function splitByChars(text,max=MAX_CHARS_PER_CALL){
   if(cur)out.push(cur);return out;
 }
 const PROTOCOL_VERSION='2025-06-18';
+const REQUEST_TIMEOUT_MS=90000;
 export class McpError extends Error{constructor(message,status){super(`AI Awaaz (MCP): ${message}`);this.status=status;}}
 
 // Parses a JSON-RPC reply sent as JSON or as an SSE stream ("data: {...}").
@@ -50,12 +51,21 @@ export function createMcpClient({url=DEFAULT_MCP_TTS_URL,apiKey,maxRetries=3,sle
     for(let attempt=0;;attempt++){
       if(sessionId)headers['Mcp-Session-Id']=sessionId;
       onRequest?.(body.method);
-      let r;try{r=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body)});}catch(e){
+      // A request that never answers fails after REQUEST_TIMEOUT_MS instead of hanging the video.
+      let r;try{r=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout?{signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)}:{})});}catch(e){
+        if(e?.name==='TimeoutError'||e?.name==='AbortError')throw new McpError(`no answer within ${REQUEST_TIMEOUT_MS/1000} seconds. AI Awaaz (or the relay in front of it) is not responding; try again later.`);
         // Retry short network hiccups; otherwise say what actually went wrong (DNS, firewall, certificate…).
         if(isRetryableNetworkError(e)&&attempt<Math.min(maxRetries,2)){await sleep(retryDelayMs(null,attempt));continue;}
         throw new McpError(describeNetworkError(e,url));
       }
       const sid=r.headers?.get?.('mcp-session-id');if(sid)sessionId=sid;
+      // A web page instead of data (e.g. "We're shifting into a bigger studio", HTTP 503):
+      // AI Awaaz is closed for maintenance, so retrying only wastes minutes.
+      if(r.status>=500&&/text\/html/i.test(r.headers?.get?.('content-type')||'')){
+        const page=(await r.text().catch(()=>'')).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+        const when=(page.match(/(?:open|back|available)[^.]{0,40}?\b\d{1,2}(?::\d{2})?\s*(?:AM|PM)\b/i)||[])[0];
+        const e=new McpError(`AI Awaaz is temporarily offline (HTTP ${r.status}, maintenance page${when?`: "${when.trim()}"`:''}). Narration will use your backup provider until it is back.`,503);e.offline=true;throw e;
+      }
       if(r.status===429||r.status===503){
         const retryAfter=r.headers?.get?.('retry-after');
         if(attempt<maxRetries){await sleep(retryDelayMs(retryAfter,attempt));continue;}
