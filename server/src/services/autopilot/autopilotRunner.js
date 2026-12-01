@@ -167,6 +167,13 @@ async function moveToFreeSlot(run,series,settings,now,why){
   return slot;
 }
 
+export const YOUTUBE_AUTH_ERROR=/token[^.]*(expired|revoked)|invalid_grant|reconnect the channel|token refresh failed|not connected to youtube/i;
+// A run held because YouTube was disconnected waits until the channel is connected again.
+export function waitingForReconnect(run,youtubeAccount){
+  if(run?.status!=='NEEDS_ATTENTION'||!YOUTUBE_AUTH_ERROR.test(String(run.error||'')))return false;
+  const connectedAt=youtubeAccount?.connectedAt?new Date(youtubeAccount.connectedAt).getTime():0;
+  return !connectedAt||connectedAt<=new Date(run.updatedAt||0).getTime();
+}
 async function advanceApproved(run,series,settings,now=new Date()){
   const videoId=run.videoId;
   if(!videoId)return problem(run,series,'FAILED','No video to upload.');
@@ -177,11 +184,14 @@ async function advanceApproved(run,series,settings,now=new Date()){
     else await note(run,{error:null},'No free slot in the next days; uploading now instead.');
   }
   // Booked times always go public at that time (private until then); others follow Autopilot visibility.
-  const body=run.booked?(new Date(run.slotAt).getTime()-Date.now()>=10*60000?{publishAt:new Date(run.slotAt).toISOString()}:{}):run.manual?{privacyStatus:settings.visibility}:uploadRequest(run.slotAt,settings);
+  const body=run.booked?(new Date(run.slotAt).getTime()-Date.now()>=10*60000?{publishAt:new Date(run.slotAt).toISOString()}:{}):run.manual?{privacyStatus:settings.visibility}:uploadRequest(run.slotAt,settings,now);
   try{
     const r=await internalApi('POST',`/youtube/publish/${videoId}`,body);
     await note(run,{status:r.status==='SCHEDULED'?'SCHEDULED':'PUBLISHED',youtubeVideoId:r.youtubeVideoId,error:null,nextActionAt:null},r.status==='SCHEDULED'?`Uploaded; goes public at ${slotLabel(run.slotAt,settings.timezone)} (${r.url}).`:`Uploaded as ${r.privacyStatus||body.privacyStatus} (${r.url}).`);
   }catch(e){
+    // An expired or revoked YouTube connection will not fix itself: stop and wait for a reconnect
+    // (retrying every minute used to move the video between slots and block them).
+    if(YOUTUBE_AUTH_ERROR.test(String(e?.message||'')))return problem(run,series,'NEEDS_ATTENTION',`YouTube connection expired: ${e.message} Autopilot uploads this video by itself once you reconnect the channel (Channel profile → YouTube → Connect channel).`);
     const attempts=run.uploadAttempts+1;
     if(attempts>=MAX_UPLOAD_ATTEMPTS)return problem(run,series,'NEEDS_ATTENTION',`YouTube upload failed ${attempts} times: ${e.message}`);
     await note(run,{uploadAttempts:attempts,error:e.message,nextActionAt:new Date(Date.now()+10*60000)},`Upload attempt ${attempts} failed (${e.message}); retrying in 10 minutes.`);
@@ -199,7 +209,11 @@ export async function tick(now=new Date()){
       for(const slot of dueSlots(settings,now)){
         if(!ytReady){await skipSlot(series,slot,`Skipped: YouTube is not ready for this profile (${yt.problems.join(' ')})`).catch(()=>{});continue;}
         try{
-          if(await AutopilotRun.exists({seriesId:series._id,slotAt:slot}))continue;
+          // A run that was moved away from this time ("published in another slot instead")
+          // no longer owns it: give the slot back so a new video is made for it.
+          const existing=await AutopilotRun.findOne({seriesId:series._id,slotAt:slot}).select('status').lean();
+          if(existing&&existing.status!=='MOVED')continue;
+          if(existing)await AutopilotRun.updateOne({_id:existing._id},{$set:{slotAt:new Date(slot.getTime()-1000)},$push:{log:{at:new Date(),message:'This time was given back to Autopilot for a new video.'}}});
           if(settings.waitForPublish){
             const blocker=await blockerFor(series._id);
             if(blocker){await createWaitingRun(series,slot,blocker);continue;}
@@ -213,12 +227,12 @@ export async function tick(now=new Date()){
     const runs=(await AutopilotRun.find({$and:[{$or:[{status:{$in:['WAITING','GENERATING','APPROVED']}},{status:'NEEDS_ATTENTION',videoId:{$ne:null},slotAt:{$gte:new Date(now.getTime()-14*86400000)}}]},{$or:[{nextActionAt:null},{nextActionAt:{$lte:now}}]}]}).lean()).sort((a,b)=>order[a.status]-order[b.status]);
     for(const run of runs){
       try{
-        const series=await Series.findById(run.seriesId).select('name autopilot uploadSettings archived').lean();
+        const series=await Series.findById(run.seriesId).select('name autopilot uploadSettings archived youtubeAccount.connectedAt').lean();
         if(!series||series.archived){await note(run,{status:'SKIPPED',error:'Profile was deleted.'},'Profile was deleted.');continue;}
         const settings=settingsFor(series);
         if(run.status==='WAITING')await advanceWaiting(run,series,settings,now);
         else if(run.status==='GENERATING')await advanceGenerating(run,series,settings);
-        else if(run.status==='NEEDS_ATTENTION')await advanceHeld(run,series,settings,now);
+        else if(run.status==='NEEDS_ATTENTION'){if(waitingForReconnect(run,series.youtubeAccount))continue;await advanceHeld(run,series,settings,now);}
         else if(run.status==='APPROVED')await advanceApproved(run,series,settings,now);
       }catch(e){console.error(`Autopilot run ${run._id} failed:`,e.message);await note(run,{error:e.message},`Error: ${e.message}`).catch(()=>{});}
     }
