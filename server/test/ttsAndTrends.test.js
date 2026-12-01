@@ -317,3 +317,12 @@ test('AI Awaaz: when the model filter returns nothing or fails, voices are loade
     assert.deepEqual(d.voices.map(v => v.id), ['AIA-1', 'AIA-X'], mode);
   }
 });
+
+test('narration Test returns a playable sample with the right audio type', async () => {
+  const {audioSample} = await import('../src/utils/audioSample.js');
+  assert.deepEqual(audioSample(Buffer.from('ID3' + 'x'.repeat(2000))).mime, 'audio/mpeg');
+  assert.equal(audioSample(Buffer.from('RIFF' + 'x'.repeat(2000))).mime, 'audio/wav');
+  assert.equal(audioSample(Buffer.from('OggS' + 'x'.repeat(2000))).mime, 'audio/ogg');
+  assert.equal(Buffer.from(audioSample(Buffer.from('ID3abc')).data, 'base64').toString(), 'ID3abc');
+  assert.equal(audioSample(Buffer.alloc(4 * 1024 * 1024)), null);
+});

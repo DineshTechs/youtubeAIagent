@@ -1,3 +1,4 @@
+import { audioSample } from '../../utils/audioSample.js';
 import { env } from '../../config/env.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import AISettings from '../../models/AISettings.js';
@@ -333,7 +334,10 @@ export async function setMediaProvider(type, provider) {
   return getAISettings();
 }
 
-export async function testMediaProvider(type, provider) {
+// A short sample the Test button plays back, so you can hear the voice.
+const TTS_SAMPLE = 'नमस्ते! यह आपकी चुनी हुई आवाज़ का एक छोटा सा नमूना है। आपकी कहानियाँ इसी आवाज़ में सुनाई जाएँगी।';
+const cleanTestVoice = v => String(v || '').trim().slice(0, 120);
+export async function testMediaProvider(type, provider, opts = {}) {
   if (type === 'image') {
     if (!IMAGE_PROVIDERS.includes(provider)) throw new Error(`Unsupported image provider: ${provider}`);
     if (provider === 'mock') return {ok:true,message:'Mock image provider is ready.'};
@@ -354,19 +358,20 @@ export async function testMediaProvider(type, provider) {
     const { mcpSynthesize } = await import('../media/mcpTts.js');
     const settings = await getGlobalSettings();
     const c = ttsCredentialsFrom(settings).aiawaaz;
-    const audio = await mcpSynthesize({ url: c.url, apiKey: c.key, tool: c.tool, enhance: c.enhance, voice: settings.media?.ttsVoices?.aiawaaz || '', language: 'hi', text: 'नमस्ते, यह एक परीक्षण है।' });
+    const voice = cleanTestVoice(opts.voice) || settings.media?.ttsVoices?.aiawaaz || '';
+    const audio = await mcpSynthesize({ url: c.url, apiKey: c.key, tool: c.tool, enhance: c.enhance, voice, language: 'hi', text: TTS_SAMPLE });
     if (audio.length < 1000) throw new Error('AI Awaaz returned too little audio.');
-    return {ok:true,message:`AI Awaaz works: ${Math.round(audio.length/1024)} KB of Hindi audio.`};
+    return {ok:true,message:`AI Awaaz works${voice?` with voice ${voice}`:''}: ${Math.round(audio.length/1024)} KB of Hindi audio. Press play to listen.`,audio:audioSample(audio)};
   }
   if (['azure','google','elevenlabs'].includes(provider)) {
     // Real test: synthesize a short Hindi sentence with the configured voice.
     const { synthesizeFree } = await import('../media/freeTts.js');
     const settings = await getGlobalSettings();
     const creds = ttsCredentialsFrom(settings)[provider];
-    const voice = settings.media?.ttsVoices?.[provider] || FREE_TTS_DEFAULTS[provider].voice;
-    const audio = await synthesizeFree(provider, { creds, voice, model: settings.media?.ttsModels?.[provider], text: 'नमस्ते, यह एक परीक्षण है।' });
+    const voice = cleanTestVoice(opts.voice) || settings.media?.ttsVoices?.[provider] || FREE_TTS_DEFAULTS[provider].voice;
+    const audio = await synthesizeFree(provider, { creds, voice, model: settings.media?.ttsModels?.[provider], text: TTS_SAMPLE });
     if (audio.length < 1000) throw new Error(`${provider} returned too little audio.`);
-    return {ok:true,message:`${provider} works: ${Math.round(audio.length/1024)} KB of Hindi audio with voice ${voice}.`};
+    return {ok:true,message:`${provider} works: ${Math.round(audio.length/1024)} KB of Hindi audio with voice ${voice}. Press play to listen.`,audio:audioSample(audio)};
   }
   return {ok:true,message:`${provider} narration credentials are configured.`};
 }

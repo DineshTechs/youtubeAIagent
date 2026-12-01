@@ -490,3 +490,4 @@ input[type=color]{width:46px;height:38px;padding:2px;flex:0 0 auto;cursor:pointe
 .log.tall{max-height:min(52vh,460px)}
 .createMain .generateBar{margin-top:12px}
 .jobFailed{align-items:flex-start}.jobFailed small{margin-top:4px;word-break:break-word}
+.testAudio{display:block;width:100%;max-width:420px;margin-top:8px;height:36px}.listenBtn{margin-top:6px}
