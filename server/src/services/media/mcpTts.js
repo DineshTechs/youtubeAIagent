@@ -142,8 +142,10 @@ export function findTtsTool(tools=[],preferred=''){
 export function findAccountTool(tools=[]){return tools.find(t=>/(get[_\s-]?)?(account|usage|credits?|balance|quota)/i.test(t.name))||null;}
 export function findEnhanceTool(tools=[]){return tools.find(t=>/enhance|emotion/i.test(t.name))||null;}
 export function findVoicesTool(tools=[]){return tools.find(t=>/(list|get|search)[_\s-]?voices?|voices?[_\s-]?(list|catalog)/i.test(t.name))||null;}
-export function buildTtsArgs(tool,{text,voice,language,speed}){
+export function buildTtsArgs(tool,{text,voice,language,speed,model}){
   const p=props(tool);const args={};
+  // The voice model the plan allows (e.g. AI Awaaz "v1"); without it the server may pick one the plan lacks.
+  const modelKey=pick(p,/^(model|model_?id|engine_?version|version)$/i);if(modelKey&&model)args[modelKey]=model;
   const textKey=pick(p,/^(text|input|script|content|prompt|message)$/i)||'text';args[textKey]=text;
   const voiceKey=pick(p,/^(voice|voice_?id|voiceId|voice_?name|speaker|speaker_?id)$/i);if(voiceKey&&voice)args[voiceKey]=voice;
   const langKey=pick(p,/^(language|lang|language_?code|languageCode|locale)$/i);if(langKey&&language)args[langKey]=language;
@@ -208,13 +210,15 @@ export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,languag
   return withSession({url,apiKey,sleep,gapMs},fetchImpl,async({client,tools})=>{
     const tool=findTtsTool(tools,preferredTool);
     if(!tool)throw new McpError(`no text-to-speech tool found. The server offers: ${tools.map(t=>t.name).join(', ')||'no tools'}.`);
-    voice=await resolveVoice(client,tools,voice,language);
+    const models=allowedModelsOf(await readAccount(client,tools));
+    const model=models[0]||'';
+    voice=await resolveVoice(client,tools,voice,language,models);
     const enhancer=enhance?findEnhanceTool(tools):null;
     const parts=[];
     for(const piece of splitByChars(text)){
       const spoken=enhancer?await enhanceText(client,enhancer,piece):piece;
       let result;
-      try{result=await client.callTool(tool.name,buildTtsArgs(tool,{text:spoken,voice,language}));}
+      try{result=await client.callTool(tool.name,buildTtsArgs(tool,{text:spoken,voice,language,model}));}
       catch(e){
         // A voice copied from another computer or typed by hand is often not a valid AI Awaaz voice id.
         if(/voice/i.test(String(e?.message||''))){
@@ -230,6 +234,17 @@ export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,languag
     return Buffer.concat(parts);
   });
 }
+// Which voice models the plan allows ("models_allowed" from get_account, e.g. ["v1"]).
+// Voices and speech are then limited to those, so a voice the plan lacks is never offered or used.
+export function allowedModelsOf(account){
+  const a=account&&typeof account==='object'?account:{};
+  const list=a.models_allowed||a.modelsAllowed||a.allowed_models||a.models;
+  return Array.isArray(list)?list.map(x=>String(typeof x==='object'?(x.id||x.name||''):x).toLowerCase()).filter(Boolean):[];
+}
+async function readAccount(client,tools){
+  const accountTool=findAccountTool(tools);if(!accountTool)return null;
+  try{const r=await client.callTool(accountTool.name,{});const sc=r?.structuredContent;return sc&&typeof sc==='object'?sc:(()=>{const t=textOf(r);try{return JSON.parse(t);}catch{return t;}})();}catch(e){return `Could not read account: ${e.message}`;}
+}
 // AI Awaaz wants the "voice" value from list_voices (e.g. "platform:5316"). A saved display
 // name such as "Muskaan" is looked up in that list and swapped for its reference.
 const voiceRefCache=new Map();
@@ -238,20 +253,31 @@ export function matchVoice(voices,wanted){
   const name=v=>String(v.name||'').split(' · ')[0].trim().toLowerCase();
   return (voices.find(v=>String(v.id).toLowerCase()===w)||voices.find(v=>name(v)===w)||voices.find(v=>name(v).startsWith(w)))?.id||'';
 }
-async function resolveVoice(client,tools,voice,language){
+async function resolveVoice(client,tools,voice,language,models=[]){
   const v=String(voice||'').trim();
-  if(!v||/^[a-z_-]+:\S+$/i.test(v))return v;                  // empty or already a reference
+  if(!v||/^[a-z_-]+:\S+$/i.test(v)||/^AIA-[A-Z0-9-]+$/i.test(v))return v;   // empty or already a voice id
   const voicesTool=findVoicesTool(tools);if(!voicesTool)return v;
   const key=`${language}|${v}`;if(voiceRefCache.has(key))return voiceRefCache.get(key);
-  try{const found=matchVoice(await listVoicesWith(client,voicesTool,language),v);if(found){voiceRefCache.set(key,found);return found;}}catch{}
+  try{const found=matchVoice(await listVoicesWith(client,voicesTool,language,models),v);if(found){voiceRefCache.set(key,found);return found;}}catch{}
   return v;
 }
-async function listVoicesWith(client,voicesTool,language){
-  const args={};const lk=pick(props(voicesTool),/^(language|lang|language_?code|locale)$/i);if(lk)args[lk]=language;
-  const r=await client.callTool(voicesTool.name,args);
-  const data=r?.structuredContent||(()=>{try{return JSON.parse(textOf(r));}catch{return null;}})();
-  const list=Array.isArray(data)?data:(data?.voices||data?.items||data?.data||[]);
-  return list.map(v=>typeof v==='string'?{id:v,name:v}:{id:String((typeof v.voice==='string'&&v.voice)||v.voice_reference||v.voiceReference||v.voice_ref||v.voiceRef||v.reference||v.ref||v.voice_id||v.voiceId||v.id||v.uuid||v.slug||v.key||v.code||v.name||''),name:[v.name||v.display_name||v.id,v.language||v.lang||v.gender].filter(Boolean).join(' · ')}).filter(v=>v.id);
+function voiceEntries(list){
+  return list.map(v=>typeof v==='string'?{id:v,name:v}:{id:String(v.voice_id||v.voiceId||(typeof v.voice==='string'&&v.voice)||v.voice_reference||v.voiceReference||v.voice_ref||v.voiceRef||v.reference||v.ref||v.id||v.uuid||v.slug||v.key||v.code||v.name||''),name:[v.name||v.display_name||v.id,v.language||v.lang||v.gender].filter(Boolean).join(' · '),...(v.model||v.engine||v.version?{model:String(v.model||v.engine||v.version).toLowerCase()}:{})}).filter(v=>v.id);
+}
+// Voices of the allowed models only (the list tool takes a "model" filter); when the
+// tool cannot filter, voices that name a model outside the plan are dropped.
+async function listVoicesWith(client,voicesTool,language,models=[]){
+  const p=props(voicesTool);const lk=pick(p,/^(language|lang|language_?code|locale)$/i);const mk=pick(p,/^(model|engine|version)$/i);
+  const runs=mk&&models.length?models:[null];const out=[];const seen=new Set();
+  for(const m of runs){
+    const args={};if(lk)args[lk]=language;if(mk&&m)args[mk]=m;
+    const lim=pick(p,/^(limit|max|page_?size)$/i);if(lim)args[lim]=200;
+    const r=await client.callTool(voicesTool.name,args);
+    const data=r?.structuredContent||(()=>{try{return JSON.parse(textOf(r));}catch{return null;}})();
+    const list=Array.isArray(data)?data:(data?.voices||data?.items||data?.data||[]);
+    for(const v of voiceEntries(list)){if(seen.has(v.id))continue;seen.add(v.id);out.push({...v,...(v.model||m?{model:v.model||m}:{})});}
+  }
+  return models.length?out.filter(v=>!v.model||models.includes(v.model)):out;
 }
 // For Settings: tools, the detected speech tool and (if available) voices.
 // Repeated clicks on "Connect & load voices" within a minute reuse the last answer.
@@ -266,20 +292,12 @@ export async function mcpDescribe({url,apiKey,language='hi',sleep,gapMs,refresh=
 }
 async function describeWith(client,tools,language){
   const tts=findTtsTool(tools);const voicesTool=findVoicesTool(tools);const accountTool=findAccountTool(tools);
-  let voices=[],account=null;
-  if(accountTool){
-    try{const r=await client.callTool(accountTool.name,{});const sc=r?.structuredContent;account=sc&&typeof sc==='object'?sc:(()=>{const t=textOf(r);try{return JSON.parse(t);}catch{return t;}})();}catch(e){account=`Could not read account: ${e.message}`;}
-  }
-  if(voicesTool){
-    try{
-      const args={};const lk=pick(props(voicesTool),/^(language|lang|language_?code|locale)$/i);if(lk)args[lk]=language;
-      const r=await client.callTool(voicesTool.name,args);
-      const data=r?.structuredContent||(()=>{try{return JSON.parse(textOf(r));}catch{return null;}})();
-      const list=Array.isArray(data)?data:(data?.voices||data?.items||data?.data||[]);
-      voices=list.map(v=>typeof v==='string'?{id:v,name:v}:{id:String((typeof v.voice==='string'&&v.voice)||v.voice_reference||v.voiceReference||v.voice_ref||v.voiceRef||v.reference||v.ref||v.voice_id||v.voiceId||v.id||v.uuid||v.slug||v.key||v.code||v.name||''),name:[v.name||v.display_name||v.id,v.language||v.lang||v.gender].filter(Boolean).join(' · ')}).filter(v=>v.id);
-    }catch{}
-  }
-  return {tools:tools.map(t=>({name:t.name,description:String(t.description||'').slice(0,200),arguments:props(t)})),ttsTool:tts?.name||null,voicesTool:voicesTool?.name||null,enhanceTool:findEnhanceTool(tools)?.name||null,account,voices};
+  let voices=[];
+  void accountTool;
+  const account=await readAccount(client,tools);
+  const models=allowedModelsOf(account);
+  if(voicesTool){try{voices=await listVoicesWith(client,voicesTool,language,models);}catch{}}
+  return {tools:tools.map(t=>({name:t.name,description:String(t.description||'').slice(0,200),arguments:props(t)})),ttsTool:tts?.name||null,voicesTool:voicesTool?.name||null,enhanceTool:findEnhanceTool(tools)?.name||null,account,models,voices};
 }
 
 // ---- Speech-to-text over the same MCP connection (used by the narration check) ----

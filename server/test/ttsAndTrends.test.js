@@ -203,8 +203,8 @@ test('AI Awaaz: optional enhance_for_v3 before speaking; account shown in Settin
     return {content: [{type: 'text', text: 'https://app.aiawaaz.io/files/x.mp3'}]};
   }});
   await mcpSynthesize({url: 'https://a/mcp', apiKey: 'secret', text: 'नमस्ते दोस्तों', enhance: true}, f);
-  assert.deepEqual(calls.map(c => c.name), ['enhance_for_v3', 'generate_speech']);
-  assert.equal(calls[1].arguments.text, '[pause] नमस्ते दोस्तों [laughs]');
+  assert.deepEqual(calls.map(c => c.name), ['get_account', 'enhance_for_v3', 'generate_speech']);
+  assert.equal(calls[2].arguments.text, '[pause] नमस्ते दोस्तों [laughs]');
   const d = await mcpDescribe({url: 'https://a/mcp', apiKey: 'secret'}, f);
   assert.equal(d.ttsTool, 'generate_speech');
   assert.equal(d.enhanceTool, 'enhance_for_v3');
@@ -263,4 +263,32 @@ test('MCP: reconnects once when the server drops the session', async () => {
   await mcpSynthesize({url: 'https://a/mcp', apiKey: 'secret', text: 'a', gapMs: 0}, f);
   await mcpSynthesize({url: 'https://a/mcp', apiKey: 'secret', text: 'b', gapMs: 0}, f);
   assert.equal(seen.filter(s => s.method === 'initialize').length, 2);
+});
+
+test('AI Awaaz: only voices of the models the plan allows, and speech asks for that model', async () => {
+  const {mcpDescribe, mcpSynthesize, allowedModelsOf} = await import('../src/services/media/mcpTts.js');
+  assert.deepEqual(allowedModelsOf({models_allowed: ['V1']}), ['v1']);
+  const calls = [];
+  const tools = [
+    {name: 'get_account', inputSchema: {type: 'object', properties: {}}},
+    {name: 'list_voices', inputSchema: {type: 'object', properties: {search: {type: 'string'}, model: {type: 'string'}, limit: {type: 'number'}}}},
+    {name: 'generate_speech', inputSchema: {type: 'object', properties: {text: {type: 'string'}, voice_id: {type: 'string'}, voice: {type: 'string'}, model: {type: 'string'}, language: {type: 'string'}}}}];
+  const fetchImpl = async (url, opts) => {
+    const body = JSON.parse(opts.body); const json = x => ({status: 200, ok: true, headers: {get: k => (k.toLowerCase() === 'content-type' ? 'application/json' : k.toLowerCase() === 'mcp-session-id' ? 's1' : null)}, text: async () => JSON.stringify({jsonrpc: '2.0', id: body.id, result: x})});
+    if (body.method === 'initialize') return json({protocolVersion: '2025-03-26', capabilities: {}});
+    if (body.method === 'notifications/initialized') return {status: 202, ok: true, headers: {get: () => null}, text: async () => ''};
+    if (body.method === 'tools/list') return json({tools});
+    const p = body.params; calls.push(p);
+    if (p.name === 'get_account') return json({structuredContent: {plan: 'Business', models_allowed: ['v1']}});
+    if (p.name === 'list_voices') return json({structuredContent: {voices: p.arguments.model === 'v1' ? [{voice_id: 'AIA-AAAA-BBBB-CCCC', name: 'Abhi', gender: 'Male', model: 'v1'}] : [{voice_id: 'AIA-AAAA-BBBB-CCCC', name: 'Abhi', model: 'v1'}, {voice_id: 'AIA-V3V3-V3V3-V3V3', name: 'Premium', model: 'v3'}]}});
+    if (p.name === 'generate_speech') return json({content: [{type: 'audio', data: Buffer.from('ID3fake').toString('base64'), mimeType: 'audio/mpeg'}]});
+    throw new Error('unexpected ' + p.name);
+  };
+  const d = await mcpDescribe({url: 'https://x.test/mcp', apiKey: 'k', refresh: true, gapMs: 0, sleep: async () => {}}, fetchImpl);
+  assert.deepEqual(d.models, ['v1']);
+  assert.deepEqual(d.voices.map(v => v.id), ['AIA-AAAA-BBBB-CCCC']);
+  assert.equal(calls.find(c => c.name === 'list_voices').arguments.model, 'v1');
+  await mcpSynthesize({url: 'https://x.test/mcp', apiKey: 'k', voice: 'AIA-AAAA-BBBB-CCCC', language: 'hi', text: 'नमस्ते', gapMs: 0, sleep: async () => {}}, fetchImpl);
+  const speak = calls.filter(c => c.name === 'generate_speech').at(-1);
+  assert.equal(speak.arguments.model, 'v1'); assert.equal(speak.arguments.voice_id, 'AIA-AAAA-BBBB-CCCC');
 });
