@@ -292,3 +292,28 @@ test('AI Awaaz: only voices of the models the plan allows, and speech asks for t
   const speak = calls.filter(c => c.name === 'generate_speech').at(-1);
   assert.equal(speak.arguments.model, 'v1'); assert.equal(speak.arguments.voice_id, 'AIA-AAAA-BBBB-CCCC');
 });
+
+test('AI Awaaz: when the model filter returns nothing or fails, voices are loaded without it and kept by their model tag', async () => {
+  const {mcpDescribe} = await import('../src/services/media/mcpTts.js');
+  const tools = [
+    {name: 'get_account', inputSchema: {type: 'object', properties: {}}},
+    {name: 'list_voices', inputSchema: {type: 'object', properties: {search: {type: 'string'}, model: {type: 'string'}, limit: {type: 'number'}}}},
+    {name: 'generate_speech', inputSchema: {type: 'object', properties: {text: {type: 'string'}, voice_id: {type: 'string'}, model: {type: 'string'}}}}];
+  for (const mode of ['empty', 'error']) {
+    const fetchImpl = async (url, opts) => {
+      const body = JSON.parse(opts.body); const json = x => ({status: 200, ok: true, headers: {get: k => (k.toLowerCase() === 'content-type' ? 'application/json' : k.toLowerCase() === 'mcp-session-id' ? 's1' : null)}, text: async () => JSON.stringify({jsonrpc: '2.0', id: body.id, ...(x.error ? {error: x.error} : {result: x})})});
+      if (body.method === 'initialize') return json({protocolVersion: '2025-03-26', capabilities: {}});
+      if (body.method === 'notifications/initialized') return {status: 202, ok: true, headers: {get: () => null}, text: async () => ''};
+      if (body.method === 'tools/list') return json({tools});
+      const p = body.params;
+      if (p.name === 'get_account') return json({structuredContent: {models_allowed: ['v1']}});
+      if (p.name === 'list_voices') {
+        if (p.arguments.model) return mode === 'empty' ? json({structuredContent: {voices: []}}) : json({error: {code: -32602, message: 'invalid model'}});
+        return json({structuredContent: {voices: [{voice_id: 'AIA-1', name: 'Abhi', model: 'V1 (Classic)'}, {voice_id: 'AIA-3', name: 'Premium', model: 'v3'}, {voice_id: 'AIA-X', name: 'Untagged'}]}});
+      }
+      throw new Error('unexpected');
+    };
+    const d = await mcpDescribe({url: `https://x.test/${mode}`, apiKey: 'k', refresh: true, gapMs: 0, sleep: async () => {}}, fetchImpl);
+    assert.deepEqual(d.voices.map(v => v.id), ['AIA-1', 'AIA-X'], mode);
+  }
+});

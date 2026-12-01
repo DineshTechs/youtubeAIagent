@@ -269,15 +269,31 @@ function voiceEntries(list){
 async function listVoicesWith(client,voicesTool,language,models=[]){
   const p=props(voicesTool);const lk=pick(p,/^(language|lang|language_?code|locale)$/i);const mk=pick(p,/^(model|engine|version)$/i);
   const runs=mk&&models.length?models:[null];const out=[];const seen=new Set();
+  const lim=pick(p,/^(limit|max|page_?size)$/i);
+  // Ask with the model filter and a large page first; if the server rejects an argument
+  // (e.g. a limit above its maximum), ask again with fewer arguments.
+  const call=async m=>{
+    const tries=[{lang:true,model:true,limit:100},{lang:true,model:true,limit:null},{lang:false,model:true,limit:null},{lang:false,model:false,limit:null}];
+    let lastErr;
+    for(const t of tries){
+      const args={};if(lk&&t.lang)args[lk]=language;if(mk&&m&&t.model)args[mk]=m;if(lim&&t.limit)args[lim]=t.limit;
+      try{const r=await client.callTool(voicesTool.name,args);return {r,filtered:Boolean(mk&&m&&t.model)};}catch(e){lastErr=e;}
+    }
+    throw lastErr;
+  };
+  let serverFiltered=false;
   for(const m of runs){
-    const args={};if(lk)args[lk]=language;if(mk&&m)args[mk]=m;
-    const lim=pick(p,/^(limit|max|page_?size)$/i);if(lim)args[lim]=200;
-    const r=await client.callTool(voicesTool.name,args);
-    const data=r?.structuredContent||(()=>{try{return JSON.parse(textOf(r));}catch{return null;}})();
-    const list=Array.isArray(data)?data:(data?.voices||data?.items||data?.data||[]);
-    for(const v of voiceEntries(list)){if(seen.has(v.id))continue;seen.add(v.id);out.push({...v,...(v.model||m?{model:v.model||m}:{})});}
+    const parse=r=>{const data=r?.structuredContent||(()=>{try{return JSON.parse(textOf(r));}catch{return null;}})();return Array.isArray(data)?data:(data?.voices||data?.items||data?.data||[]);};
+    let {r,filtered}=await call(m);let list=parse(r);
+    // Nothing for this model filter? Ask without it and keep the voices tagged with an allowed model.
+    if(filtered&&!list.length){const plain=await call(null);list=parse(plain.r);filtered=false;}
+    if(filtered)serverFiltered=true;
+    for(const v of voiceEntries(list)){if(seen.has(v.id))continue;seen.add(v.id);out.push({...v,...(v.model||(filtered&&m)?{model:v.model||m}:{})});}
   }
-  return models.length?out.filter(v=>!v.model||models.includes(v.model)):out;
+  // Model tags may read "v1", "V1" or "v1 (classic)": compare the version number only.
+  const ver=x=>(String(x||'').toLowerCase().match(/v\s*\d+/)||[''])[0].replace(/\s+/g,'');
+  const allowed=models.map(ver).filter(Boolean);
+  return models.length&&!serverFiltered&&allowed.length?out.filter(v=>!v.model||allowed.includes(ver(v.model))):out;
 }
 // For Settings: tools, the detected speech tool and (if available) voices.
 // Repeated clicks on "Connect & load voices" within a minute reuse the last answer.
@@ -296,8 +312,9 @@ async function describeWith(client,tools,language){
   void accountTool;
   const account=await readAccount(client,tools);
   const models=allowedModelsOf(account);
-  if(voicesTool){try{voices=await listVoicesWith(client,voicesTool,language,models);}catch{}}
-  return {tools:tools.map(t=>({name:t.name,description:String(t.description||'').slice(0,200),arguments:props(t)})),ttsTool:tts?.name||null,voicesTool:voicesTool?.name||null,enhanceTool:findEnhanceTool(tools)?.name||null,account,models,voices};
+  let voicesError=null;
+  if(voicesTool){try{voices=await listVoicesWith(client,voicesTool,language,models);}catch(e){voicesError=e.message;}}
+  return {tools:tools.map(t=>({name:t.name,description:String(t.description||'').slice(0,200),arguments:props(t)})),ttsTool:tts?.name||null,voicesTool:voicesTool?.name||null,enhanceTool:findEnhanceTool(tools)?.name||null,account,models,voices,voicesError};
 }
 
 // ---- Speech-to-text over the same MCP connection (used by the narration check) ----
