@@ -9,7 +9,7 @@ import {buildChannelProfile} from '../services/channelProfile.js';
 import {validateEdit,rewriteSceneVisual,applySceneEdit} from '../services/sceneEdit.js';
 import GenerationJob from '../models/GenerationJob.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
-import { permanentlyDeleteVideo } from '../services/video/videoCleanup.js';
+import { permanentlyDeleteVideo, retentionPolicy, autoDeleteAt } from '../services/video/videoCleanup.js';
 import {approvalBlockReason} from '../utils/approvalGate.js';
 import {notify} from '../services/telegram/notifier.js';
 import {resolveVideoProfiles,profileVideoFilter,countByProfile} from '../services/videoProfiles.js';
@@ -29,7 +29,8 @@ export async function listVideos(req,res,next){
     const jobs=ids.length?await GenerationJob.find({videoId:{$in:ids}}).sort({createdAt:-1}).select('-pipelineTrace -logs -payload').lean():[];
     const latestJob=new Map();
     for(const job of jobs){const key=String(job.videoId);if(!latestJob.has(key))latestJob.set(key,job);}
-    res.json(await attachProfiles(videos.map(v=>({...v,latestJob:latestJob.get(String(v._id))||null}))));
+    const policy=await retentionPolicy();
+    res.json(await attachProfiles(videos.map(v=>({...v,autoDeleteAt:autoDeleteAt(v,policy),latestJob:latestJob.get(String(v._id))||null}))));
   }catch(e){next(e);}
 }
 
@@ -43,7 +44,7 @@ export async function getVideo(req,res,next){try{
   // Per-scene narration audio (used by the Telegram bot's "Hear narration").
   const audioDir=path.resolve('storage','videos',String(v._id),'scene-narration');
   const sceneAudioFiles=(await fs.readdir(audioDir).catch(()=>[])).filter(f=>/^scene-\d+\.mp3$/.test(f)).sort().map(f=>path.join(audioDir,f));
-  res.json({...data,profile:withProfile.profile,sceneAssets,sceneAudioFiles,latestJob:jobs[0]||null,jobs});
+  res.json({...data,autoDeleteAt:autoDeleteAt(data,await retentionPolicy()),profile:withProfile.profile,sceneAssets,sceneAudioFiles,latestJob:jobs[0]||null,jobs});
 }catch(e){next(e);}}
 
 // Skip / un-skip: a skipped video stays as it is (you can still open, fix or approve it),
