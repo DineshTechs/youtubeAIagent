@@ -5,14 +5,19 @@ const WORDS_PER_SECOND = {hindi: 2.3, english: 2.5};
 const words = t => String(t || '').trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w));
 const sentenceKey = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
+// Spoken words a script needs for a given length (used by the prompt and by the check below).
+export function expectedWords(targetSeconds = 45, language = 'English') {
+  const rate = /hindi|हिन्दी|हिंदी/i.test(String(language)) ? WORDS_PER_SECOND.hindi : WORDS_PER_SECOND.english;
+  return Math.round(Number(targetSeconds || 45) * rate);
+}
+
 export function scriptShape(story, {targetSeconds = 45, language = 'English'} = {}) {
   const scenes = Array.isArray(story?.scenes) ? story.scenes : [];
   const problems = [];
   if (!scenes.length) return {ok: false, words: 0, problems: ['no scenes']};
   const counts = scenes.map(s => words(s?.narration).length);
   const total = counts.reduce((a, b) => a + b, 0);
-  const rate = /hindi|हिन्दी|हिंदी/i.test(String(language)) ? WORDS_PER_SECOND.hindi : WORDS_PER_SECOND.english;
-  const expected = Math.round(Number(targetSeconds || 45) * rate);
+  const expected = expectedWords(targetSeconds, language);
   if (total < expected * 0.7) problems.push(`only ${total} spoken words for a ${targetSeconds}-second video (about ${expected} needed)`);
   counts.forEach((n, i) => { if (n < 5 && i < scenes.length - 1) problems.push(`scene ${i + 1} has only ${n} word${n === 1 ? '' : 's'} (“${String(scenes[i]?.narration || '').trim().slice(0, 40)}”)`); });
   const seen = new Map();

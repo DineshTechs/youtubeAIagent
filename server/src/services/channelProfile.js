@@ -50,6 +50,19 @@ export function buildChannelProfile(series={},overrides={}){
 export function channelProfileSummary(profile){return {niche:profile.niche,audience:profile.audience.description,language:profile.language,format:profile.content.primaryFormat,tone:profile.content.tone,visualStyle:profile.visual.style,aspectRatio:profile.visual.aspectRatio,voiceStyle:profile.narration.voiceStyle,safetyMode:profile.editorial.safetyMode};}
 
 // Explicit, non-JSON instructions for profile rules the script model must follow.
+// Length and explanation rules. Only added when the worker sets profile.scriptTarget
+// ({seconds, words}) for a real generation, so other callers see no change.
+export function depthDirectives(t){
+  const seconds=Number(t?.seconds),words=Number(t?.words);
+  if(!seconds||!words)return '';
+  return [
+    `LENGTH (most important): the narration of all scenes together must be about ${words} spoken words (about ${seconds} seconds). Do not stop early. After the hook, every scene has 2-4 complete spoken sentences.`,
+    `This length and the channel premise take priority over any length, pacing or "fast cuts" mentioned in the channel strategy or channel research summary above.`,
+    `EXPLAIN, do not just state. When the video teaches a lesson, idea or fact, build it in this order across the scenes: (1) the hook; (2) the teaching itself in plain words; (3) one concrete example - a specific person in a specific situation, what they did and what happened because of it - and the example must clearly prove this exact teaching, never a loosely related or contradicting one; (4) say in so many words how the example shows the teaching and why it works; (5) how the viewer can use it in today's life (work, money, friends, family); (6) one practical takeaway.`,
+    `Every claim needs its reason or example. Never end a scene on a bare statement the viewer has to take on trust, and never leave the story unfinished.`
+  ].join(' ');
+}
+
 export function profileDirectives(profile={}){
   const out=[];
   const cta=String(profile?.content?.callToAction||'').trim();
@@ -58,6 +71,8 @@ export function profileDirectives(profile={}){
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
   // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).
   if(Array.isArray(profile?.scriptFeedback)&&profile.scriptFeedback.length)out.push(`The previous draft of this script was rejected because: ${profile.scriptFeedback.join('; ')}. Write every scene as full spoken sentences (no headings or fragments), reach the requested length, and never repeat a sentence.`);
+  const depth=depthDirectives(profile?.scriptTarget);
+  if(depth)out.push(depth);
   const ch=characterDirectives(profile?.characters);
   if(ch)out.push(ch);
   const r=retentionDirectives(profile?.retention);

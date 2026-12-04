@@ -78,7 +78,7 @@ export function retentionDirectives(r) {
   if (!r || typeof r !== 'object') return '';
   const out = [];
   if (r.strongHook) out.push(`Hook: open with a bold, specific statement or the most dramatic moment of the story (start in the middle of the action, then explain). Do not open with an overused line such as ${OVERUSED_OPENERS.slice(0, 4).map(o => `"${o}"`).join(', ')}, "Did you know" or "In this video".`);
-  if (r.targetSeconds) out.push(`Length: keep the spoken narration to about ${r.targetSeconds} seconds in total; short, tight sentences.`);
+  if (r.targetSeconds) out.push(`Length: the spoken narration should last about ${r.targetSeconds} seconds in total; use clear, complete spoken sentences.`);
   if (r.loopEnding) out.push('Ending: make the final sentence lead naturally back into the opening line (or end on the question the opening answers), so the video loops smoothly when replayed. Do not say "watch again".');
   if (r.arc) {
     const a = r.arc;

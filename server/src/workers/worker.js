@@ -21,7 +21,7 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
-import {scriptShape} from '../utils/scriptShape.js';
+import {scriptShape,expectedWords} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
@@ -156,7 +156,11 @@ async function processJob(job){
       const arc=job.payload?.topic?nextPart({storyParts:engStory.storyParts}):nextPart({storyParts:engStory.storyParts,previous:previousStory});
       let insights='';
       if(engStory.learnFromAnalytics){try{insights=(await channelInsights(series._id))?.summary||'';}catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Channel stats not used this time: ${e.message}`}}});}}
-      channelProfile={...channelProfile,retention:retentionPlan(engStory,{arc,insights,language:channelProfile.language||series.language})};
+      // The script must be written for this video's real length (e.g. 90 s from the profile),
+      // not the shorter engagement default, so the prompt never asks for two lengths.
+      const scriptSeconds=job.payload?.durationSec||engStory.targetSeconds||55;
+      const scriptLanguage=channelProfile.language||series.language;
+      channelProfile={...channelProfile,retention:retentionPlan({...engStory,targetSeconds:scriptSeconds},{arc,insights,language:scriptLanguage}),scriptTarget:{seconds:scriptSeconds,words:expectedWords(scriptSeconds,scriptLanguage)}};
       if(arc.parts>1)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:arc.continues?`Multi-part story: writing part ${arc.part} of ${arc.parts}, continuing “${arc.previousTitle}”.`:`Multi-part story: starting a new story (part 1 of ${arc.parts}).`}}});
       if(insights)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Using what worked on this channel: ${insights.slice(0,300)}`}}});
       // Topic: typed by the user, else the profile's topic source (topic queue and/or current trends).

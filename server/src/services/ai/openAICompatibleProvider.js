@@ -41,6 +41,8 @@ function tokenBudget(label = '') {
   if (l.includes('yt-script')) return 5000;
   if (l.includes('yt-shorts')) return 5000;
   if (l.includes('yt-seo')) return 3500;
+  // A 90-second Hindi script plus scene prompts, with the model's hidden reasoning.
+  if (l.includes('story generation')) return 6000;
   return 3000;
 }
 
