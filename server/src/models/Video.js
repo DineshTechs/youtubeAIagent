@@ -15,4 +15,13 @@ const schema = new mongoose.Schema({
   mediaAssetDetails:[{sceneNumber:Number,path:String,mode:String,sizeBytes:Number,valid:Boolean,generatedAt:Date,reused:Boolean,prompt:String,promptKey:String,imagePromptUsed:String,currentPrompt:String,stale:Boolean}],
   qa:mongoose.Schema.Types.Mixed, visualReview:{imagesMatch:Boolean,subtitlesReadable:Boolean,ageAppropriate:Boolean,reviewedAt:Date}, media:{scenes:[String],audio:String,subtitles:String}, error:String
 },{timestamps:true});
+// Speed up dashboard list (filter by status or profile, sort by newest)
+schema.index({createdAt:-1});
+schema.index({status:1,createdAt:-1});
+schema.index({seriesId:1,createdAt:-1});
+schema.index({seriesId:1,status:1,createdAt:-1});
+// Speed up stats aggregation and autopilot queries
+schema.index({status:1});
+schema.index({seriesId:1,status:1});
+schema.index({seriesId:1,scheduledAt:1});
 export default mongoose.model('Video',schema);

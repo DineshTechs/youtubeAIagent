@@ -672,9 +672,15 @@ function App(){
 
  async function apiJson(path,options={},attempts=2){
    let lastError;
+   // 15 s timeout per attempt: prevents the UI from hanging silently when the
+   // server is busy (video generation, FFmpeg) and slow to respond.
+   const TIMEOUT_MS=15000;
    for(let attempt=0;attempt<=attempts;attempt++){
+     const ctrl=new AbortController();
+     const timer=setTimeout(()=>ctrl.abort(),TIMEOUT_MS);
      try{
-       const r=await fetch(`${API}${path}`,{cache:'no-store',...options});
+       const r=await fetch(`${API}${path}`,{cache:'no-store',signal:ctrl.signal,...options});
+       clearTimeout(timer);
        const text=await r.text();
        let j={}; try{j=text?JSON.parse(text):{};}catch{j={error:/^\s*</.test(text)?([502,503,504,408].includes(r.status)?`The server took too long to answer (HTTP ${r.status} from the hosting). Try again in a minute.`:`The server answered with a web page instead of data (HTTP ${r.status}).`):(text||`HTTP ${r.status}`)};}
        if(r.status===401&&j.loginRequired)window.dispatchEvent(new Event('yta-login-required'));
@@ -682,8 +688,9 @@ function App(){
        setBackendStatus('online');
        return j;
      }catch(e){
-       lastError=e;
-       const network=e instanceof TypeError || /fetch|network|ECONNREFUSED/i.test(e.message||'');
+       clearTimeout(timer);
+       lastError=e.name==='AbortError'?new Error('Server is busy — retrying…'):e;
+       const network=e.name==='AbortError'||e instanceof TypeError || /fetch|network|ECONNREFUSED/i.test(e.message||'');
        if(!network || attempt===attempts) break;
        setBackendStatus('offline');
        await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
@@ -798,7 +805,7 @@ function App(){
  // (they used to load only once, so a backend restart left Settings stuck on "Loading").
  const aiRef=useRef(null),seriesLoadedRef=useRef(false);aiRef.current=ai;seriesLoadedRef.current=seriesLoaded;
  filterRef.current=filter;profileFilterRef.current=profileFilter;
- useEffect(()=>{const timer=setInterval(()=>{checkBackend();refresh();refreshStats();refreshActive();if(!aiRef.current)loadAI();if(!seriesLoadedRef.current)loadSeries(true);},3000);return()=>clearInterval(timer)},[filter]);
+ useEffect(()=>{const timer=setInterval(()=>{checkBackend();refresh();refreshStats();refreshActive();if(!aiRef.current)loadAI();if(!seriesLoadedRef.current)loadSeries(true);},5000);return()=>clearInterval(timer)},[filter]);
  const prevBackend=useRef(backendStatus);
  useEffect(()=>{if(prevBackend.current!=='online'&&backendStatus==='online'&&prevBackend.current!=='checking'){loadAI();loadSeries();refresh();refreshStats();}prevBackend.current=backendStatus;},[backendStatus]);
  useEffect(()=>{if(!selected)return;const onKey=e=>{if(e.key==='Escape')setSelected(null)};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[selected]);

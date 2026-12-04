@@ -209,11 +209,11 @@ export async function tick(now=new Date()){
       for(const slot of dueSlots(settings,now)){
         if(!ytReady){await skipSlot(series,slot,`Skipped: YouTube is not ready for this profile (${yt.problems.join(' ')})`).catch(()=>{});continue;}
         try{
-          // A run that was moved away from this time ("published in another slot instead")
-          // no longer owns it: give the slot back so a new video is made for it.
+          // If any run already exists for this slot (regardless of status), skip: each slot
+          // gets at most one auto-created run. A MOVED run means the video was served in a
+          // different slot; the original slot is intentionally left empty.
           const existing=await AutopilotRun.findOne({seriesId:series._id,slotAt:slot}).select('status').lean();
-          if(existing&&existing.status!=='MOVED')continue;
-          if(existing)await AutopilotRun.updateOne({_id:existing._id},{$set:{slotAt:new Date(slot.getTime()-1000)},$push:{log:{at:new Date(),message:'This time was given back to Autopilot for a new video.'}}});
+          if(existing)continue;
           if(settings.waitForPublish){
             const blocker=await blockerFor(series._id);
             if(blocker){await createWaitingRun(series,slot,blocker);continue;}
