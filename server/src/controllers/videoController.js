@@ -24,7 +24,9 @@ export async function listVideos(req,res,next){
     const filter={...(status&&status!=='ALL'?{status}:{}),...(await profileFilter(req.query.seriesId))};
     const videos=await Video.find(filter).sort({createdAt:-1}).limit(limit).lean();
     const ids=videos.map(v=>v._id);
-    const jobs=ids.length?await GenerationJob.find({videoId:{$in:ids}}).sort({createdAt:-1}).lean():[];
+    // List rows only need the job's status/step/progress. The full pipelineTrace and logs
+    // (often >1 MB) stay on GET /videos/:id, which the details panel uses.
+    const jobs=ids.length?await GenerationJob.find({videoId:{$in:ids}}).sort({createdAt:-1}).select('-pipelineTrace -logs -payload').lean():[];
     const latestJob=new Map();
     for(const job of jobs){const key=String(job.videoId);if(!latestJob.has(key))latestJob.set(key,job);}
     res.json(await attachProfiles(videos.map(v=>({...v,latestJob:latestJob.get(String(v._id))||null}))));

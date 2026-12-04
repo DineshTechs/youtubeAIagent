@@ -692,10 +692,11 @@ function App(){
        lastError=e.name==='AbortError'?new Error('Server is busy — retrying…'):e;
        const network=e.name==='AbortError'||e instanceof TypeError || /fetch|network|ECONNREFUSED/i.test(e.message||'');
        if(!network || attempt===attempts) break;
-       setBackendStatus('offline');
-       await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
+       // Don't set offline yet — just wait and retry silently
+       await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)));
      }
    }
+   // Only mark offline after ALL retries exhausted
    setBackendStatus('offline');
    throw lastError||new Error('Backend unavailable');
  }
