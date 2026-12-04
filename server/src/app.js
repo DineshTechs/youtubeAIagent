@@ -60,7 +60,7 @@ connectDb().then(()=>{
     setInternalServer(server);
     console.log(`YouTube AI Agent API listening on ${env.port}`);
     try { const cleanup=await cleanupExpiredVideos(); console.log(`Video retention cleanup: ${cleanup.deleted||0} deleted, ${cleanup.candidates||0} candidates.`); } catch (e) { console.error('Initial video retention cleanup failed:', e.message); }
-    setInterval(async()=>{ try { const cleanup=await cleanupExpiredVideos(); if(cleanup.deleted) console.log(`Video retention cleanup: ${cleanup.deleted} deleted.`); } catch(e) { console.error('Scheduled video retention cleanup failed:',e.message); } }, 24*60*60*1000).unref();
+    setInterval(async()=>{ try { const cleanup=await cleanupExpiredVideos(); if(cleanup.deleted) console.log(`Video retention cleanup: ${cleanup.deleted} deleted.`); } catch(e) { console.error('Scheduled video retention cleanup failed:',e.message); } }, 60*60*1000).unref(); // hourly, so videos go close to their delete time
     startWorker();
     startTelegramBots();
     startAutopilot();

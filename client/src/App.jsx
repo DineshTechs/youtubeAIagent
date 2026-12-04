@@ -397,8 +397,8 @@ function formFromSeries(x){
 function sameForm(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function videoFileUrl(v){return v?.renderPath?`${STORAGE}/storage/videos/${v._id}/${encodeURIComponent(String(v.renderPath).split(/[\\/]/).pop())}?v=${encodeURIComponent(v.updatedAt||v.renderPath)}`:null;}
 function thumbUrl(v){const first=(v?.mediaAssetDetails||v?.sceneAssets||[]).find(a=>a?.path||a?.fileName);if(!first)return null;const name=first.fileName||String(first.path).split(/[\\/]/).pop();return `${STORAGE}/storage/videos/${v._id}/scenes/${encodeURIComponent(name)}?v=${encodeURIComponent(v.updatedAt||'')}`;}
-// Countdown to the daily retention cleanup removing this video (server sends autoDeleteAt).
-function autoDeleteInfo(at){if(!at)return null;const ms=new Date(at).getTime()-Date.now();const h=ms/3600000;const text=ms<=0?'Auto-delete due (next daily cleanup)':h<24?`Auto-deletes in ${Math.max(1,Math.ceil(h))} h`:`Auto-deletes in ${Math.ceil(h/24)} days`;return {text,soon:h<72,title:`Deleted automatically on or after ${new Date(at).toLocaleString()}. Publish or schedule it to keep it.`};}
+// Countdown to the hourly retention cleanup removing this video (server sends autoDeleteAt).
+function autoDeleteInfo(at){if(!at)return null;const ms=new Date(at).getTime()-Date.now();const h=ms/3600000;const text=ms<=0?'Auto-delete due (within the hour)':h<24?`Auto-deletes in ${Math.max(1,Math.ceil(h))} h`:`Auto-deletes in ${Math.ceil(h/24)} days`;return {text,soon:h<72,title:`Deleted from this app on or after ${new Date(at).toLocaleString()}. A video already on YouTube stays there.`};}
 function AutoDeleteTag({at}){const d=autoDeleteInfo(at);return d?<span className={`autoDelete ${d.soon?'soon':''}`} title={d.title}>{d.text}</span>:null;}
 function timeAgo(d){if(!d)return '—';const s=Math.max(0,(Date.now()-new Date(d).getTime())/1000);if(s<60)return 'just now';if(s<3600)return `${Math.floor(s/60)} min ago`;if(s<86400)return `${Math.floor(s/3600)} h ago`;return new Date(d).toLocaleDateString();}
 
@@ -1313,7 +1313,7 @@ function App(){
         <p className="muted small">OCR (English + Hindi) rejects an image only when it reads a real word with high confidence. Faint marks are accepted and flagged for your visual review.</p>
       </Card>}
       {ai&&settingsTab==='storage'&&<Card eyebrow="STORAGE" title="Generated video retention" actions={<button onClick={()=>saveAIConfig({retention:ai.retention},'Retention settings')} disabled={aiBusy}>Save</button>}>
-        <Toggle checked={ai.retention?.autoDeleteEnabled??true} onChange={v=>setAi(x=>({...x,retention:{...(x.retention||{}),autoDeleteEnabled:v}}))} label="Automatically delete old generated media" hint="Published, scheduled and uploading videos are never deleted automatically."/>
+        <Toggle checked={ai.retention?.autoDeleteEnabled??true} onChange={v=>setAi(x=>({...x,retention:{...(x.retention||{}),autoDeleteEnabled:v}}))} label="Automatically delete old videos" hint="Every video, whatever its status, is deleted from this app this many days after it was created. Videos already on YouTube stay there and still go public on time. A video being made or uploaded is deleted once that finishes."/>
         <div className="formGrid"><Field label="Delete after (days)"><input type="number" min="1" max="3650" value={ai.retention?.days??30} onChange={e=>setAi(x=>({...x,retention:{...(x.retention||{}),days:Number(e.target.value)}}))} disabled={ai.retention?.autoDeleteEnabled===false}/></Field></div>
       </Card>}
       {settingsTab==='site'&&<SiteSettingsCard site={site} setSite={setSite} load={loadSite} save={saveSite} busy={siteBusy} msg={siteMsg}/>}

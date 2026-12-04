@@ -26,8 +26,11 @@ export async function permanentlyDeleteVideo(videoId) {
   return { deleted: true, videoId: String(video._id), title: video.title };
 }
 
-// Published / scheduled / uploading videos are never deleted automatically.
-export const PROTECTED_STATUSES = ['PUBLISHED', 'SCHEDULED', 'UPLOADING'];
+// Every video is deleted from this app N days after it was created, whatever its status.
+// (This removes the app's copy only; a video already on YouTube stays there and still goes
+// public at its scheduled time.) A video that is uploading or being made right now is left
+// until that finishes, and is deleted at the next hourly check.
+const BUSY_STATUSES = ['UPLOADING'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export async function retentionPolicy() {
@@ -40,7 +43,7 @@ export async function retentionPolicy() {
 
 // When the retention cleanup will remove this video (null = never).
 export function autoDeleteAt(video, policy) {
-  if (!policy?.enabled || !video?.createdAt || PROTECTED_STATUSES.includes(video.status)) return null;
+  if (!policy?.enabled || !video?.createdAt) return null;
   return new Date(new Date(video.createdAt).getTime() + policy.days * DAY_MS);
 }
 
@@ -49,12 +52,14 @@ export async function cleanupExpiredVideos({ now = new Date(), dryRun = false } 
   if (!enabled) return { enabled: false, days, deleted: 0, candidates: 0 };
 
   const cutoff = new Date(now.getTime() - days * DAY_MS);
-  // Auto-clean generated/unpublished content only. Published/scheduled content is retained.
-  const protectedStatuses = PROTECTED_STATUSES;
-  const candidates = await Video.find({
+  const found = await Video.find({
     createdAt: { $lt: cutoff },
-    status: { $nin: protectedStatuses }
+    status: { $nin: BUSY_STATUSES }
   }).select('_id title createdAt status').lean();
+  const busy = found.length
+    ? new Set((await GenerationJob.find({ videoId: { $in: found.map(v => v._id) }, status: { $in: ['QUEUED', 'RUNNING'] } }).select('videoId').lean()).map(j => String(j.videoId)))
+    : new Set();
+  const candidates = found.filter(v => !busy.has(String(v._id)));
 
   if (dryRun) return { enabled: true, days, cutoff, deleted: 0, candidates: candidates.length, videos: candidates };
 
