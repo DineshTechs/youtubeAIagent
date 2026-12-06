@@ -111,3 +111,28 @@ test('a skill hook about this story and long enough is used', () => {
   assert.equal(r.source, 'optimized');
   assert.ok(hookFit(better, story.scenes.map(s => s.narration).join(' ')).shared >= 4);
 });
+
+test('opening hook is not added when scene 1 or 2 already says it in other words', () => {
+  // 6 Dec 2026 video: the hook was added before scene 1 while scene 2 opened with the same line.
+  const story={hook:'नंद वंश के राजा धनानंद ने मुझे अपमानित किया',scenes:[
+    {sceneNumber:1,narration:'मैं अपमानित हुआ था'},
+    {sceneNumber:2,narration:'नंद वंश के राजा धनानंद ने मेरा अपमान किया था। मैंने उसे सबक सिखाने का फैसला किया।'}
+  ],script:'मैं अपमानित हुआ था। नंद वंश के राजा धनानंद ने मेरा अपमान किया था।'};
+  const result=applyOpeningHook(story,'Hindi');
+  assert.equal(result.inserted,false);
+  assert.equal(result.reworded,true);
+  assert.equal(story.scenes[0].narration,'मैं अपमानित हुआ था');
+  assert.doesNotMatch(story.script,/मुझे अपमानित किया/);
+  const english={hook:'The king betrayed his only friend',scenes:[{sceneNumber:1,narration:'His only friend was betrayed by the king that night. Nobody knew why.'}]};
+  assert.equal(applyOpeningHook(english,'English').inserted,false);
+});
+
+test('a hook about something else in scene 2 is still added', () => {
+  const story={hook:'क्रोध ने एक राजकुमार का सब कुछ छीन लिया',scenes:[
+    {sceneNumber:1,narration:'एक दिन दरबार में सन्नाटा था।'},
+    {sceneNumber:2,narration:'राजकुमार ने तलवार उठाई। सबने उसे रोका।'}
+  ]};
+  const result=applyOpeningHook(story,'Hindi');
+  assert.equal(result.inserted,true);
+  assert.match(story.scenes[0].narration,/^क्रोध ने एक राजकुमार का सब कुछ छीन लिया\. एक दिन/);
+});

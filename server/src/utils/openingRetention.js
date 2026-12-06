@@ -55,8 +55,13 @@ export function applyOpeningHook(story, language = 'English') {
   const narration = String(firstScene?.narration || '').replace(/\s+/g, ' ').trim();
   const normalizedHook = normalizeForCompare(hook);
   const normalizedNarration = normalizeForCompare(narration);
-  const alreadyIncluded = Boolean(normalizedNarration) && (normalizedNarration.includes(normalizedHook)
+  const exactlyIncluded = Boolean(normalizedNarration) && (normalizedNarration.includes(normalizedHook)
     || normalizedHook.includes(normalizedNarration));
+  // The narration may already say the hook in other words, in scene 1 or at the start
+  // of scene 2 ("धनानंद ने मुझे अपमानित किया" vs scene 2 "धनानंद ने मेरा अपमान किया था").
+  // Adding the hook then made the video say the same line twice.
+  const reworded = !exactlyIncluded && hookAlreadySaid(hook, story.scenes);
+  const alreadyIncluded = exactlyIncluded || reworded;
 
   // Scene 1 is only a fragment of the hook (e.g. "मुसीबत में दोस्त" for "मुसीबत में दोस्त
   // की परीक्षा होती है"): say the full hook instead of the fragment.
@@ -73,7 +78,7 @@ export function applyOpeningHook(story, language = 'English') {
   }
   if (typeof story.script === 'string') {
     const normalizedScript = normalizeForCompare(story.script);
-    if (!normalizedScript.includes(normalizedHook)) {
+    if (!reworded && !normalizedScript.includes(normalizedHook)) {
       story.script = `${hook}${/[.!?।]$/u.test(hook) ? ' ' : '. '}${story.script.trim()}`.trim();
     }
   }
@@ -95,6 +100,7 @@ export function applyOpeningHook(story, language = 'English') {
     openingRetention: {
       version: 1,
       hookAppliedToNarration: !alreadyIncluded,
+      hookAlreadySaidInOtherWords: reworded,
       hookText: hook,
       sceneNumber: Number(firstScene.sceneNumber) || 1,
       language,
@@ -105,6 +111,7 @@ export function applyOpeningHook(story, language = 'English') {
   return {
     applied: true,
     inserted: !alreadyIncluded,
+    reworded,
     hook,
     sceneNumber: Number(firstScene.sceneNumber) || 1
   };
@@ -125,6 +132,21 @@ export function hookFit(hook,narration){
   return {words:String(hook||'').trim().split(/\s+/).filter(Boolean).length,shared:shared.length,ratio:h.size?shared.length/h.size:0};
 }
 export const MIN_HOOK_WORDS=6;
+// Same word, allowing Hindi/English endings (अपमान / अपमानित, betray / betrayed).
+const sameWord=(a,b)=>a===b||(Math.min(a.length,b.length)>=3&&(a.startsWith(b)||b.startsWith(a)));
+// True when a sentence says the hook again in other words: at least 3 of the hook's
+// content words, and at least 60% of them, appear in that one sentence.
+export function restatesHook(hook,sentence){
+  const h=[...contentWords(hook)],s=[...contentWords(sentence)];
+  if(h.length<3)return false;
+  const shared=h.filter(w=>s.some(x=>sameWord(w,x))).length;
+  return shared>=3&&shared/h.length>=0.6;
+}
+// The opening viewers hear first: every sentence of scene 1 plus the first of scene 2.
+function hookAlreadySaid(hook,scenes=[]){
+  const opening=[...splitSentences(scenes[0]?.narration),...splitSentences(scenes[1]?.narration).slice(0,1)];
+  return opening.some(s=>restatesHook(hook,s));
+}
 // Rank every candidate (story hook, YouTube-skill hook and its alternatives) and keep
 // the best one that is in the right language, long enough and about this story.
 // With avoidOverused, openings like "क्या आप जानते हैं" / "Did you know" lose points.
