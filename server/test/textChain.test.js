@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolvePriority, chainFor, createFallbackProvider} from '../src/services/ai/textChain.js';
+import {resolvePriority, chainFor, createFallbackProvider, unusableAnswer} from '../src/services/ai/textChain.js';
 
 const ids = ['gemini', 'groq', 'cerebras', 'openrouter', 'mistral', 'nvidia', 'openai', 'mock'];
 const keyed = new Set(['gemini', 'groq', 'mistral', 'nvidia']);
@@ -23,10 +23,10 @@ test('when a provider fails the next one is tried, and the switch is reported', 
   const ai = createFallbackProvider([
     entry('nvidia', {generateStory: async () => { throw new Error('The model "meta/llama-3.3-70b-instruct" cannot be used any more'); }}),
     entry('gemini', {generateStory: async () => { throw new Error('503 high demand'); }}),
-    entry('mistral', {generateStory: async x => ({title: `ok ${x.topic}`})}),
+    entry('mistral', {generateStory: async x => ({title: `ok ${x.topic}`, scenes: [{narration: 'एक दृश्य।'}]})}),
     entry('groq', {generateStory: async () => { throw new Error('should not be reached'); }})
   ], {progress: (m, e) => progress.push([m, e?.level || 'info'])});
-  assert.deepEqual(await ai.generateStory({topic: 'सफलता'}), {title: 'ok सफलता'});
+  assert.deepEqual(await ai.generateStory({topic: 'सफलता'}), {title: 'ok सफलता', scenes: [{narration: 'एक दृश्य।'}]});
   assert.deepEqual(made, ['nvidia', 'gemini', 'mistral'], 'later providers are not even created');
   assert.match(progress[0][0], /NVIDIA failed .*Trying GEMINI next/);
   assert.equal(progress[0][1], 'warning');
@@ -49,4 +49,23 @@ test('automatic backups only include allowed (e.g. free) providers; saved lists 
   const free = new Set(['gemini', 'groq', 'mistral']);
   assert.deepEqual(resolvePriority({activeProvider: 'nvidia', ids: [...ids, 'openai'], configured: p => keyed.has(p) || p === 'openai', autoInclude: p => free.has(p)}), ['nvidia', 'gemini', 'groq', 'mistral']);
   assert.deepEqual(resolvePriority({priority: ['openai', 'gemini'], ids, configured, autoInclude: () => false}), ['openai', 'gemini']);
+});
+
+test('a script with no scenes moves on to the next provider', async () => {
+  const notes = [];
+  const chain = createFallbackProvider([
+    {id: 'cloudflare', name: 'Cloudflare', make: () => ({generateStory: async () => ({title: 'Funny But Deadly', hook: 'koi kabhi bhi', script: null, scenes: null})})},
+    {id: 'mistral', name: 'Mistral', make: () => ({generateStory: async () => ({title: 'ok', scenes: [{sceneNumber: 1, narration: 'एक कहानी।'}]})})}
+  ], {progress: m => notes.push(m)});
+  const story = await chain.generateStory({});
+  assert.equal(story.title, 'ok');
+  assert.ok(notes.some(n => /Cloudflare failed \(returned a script with no scenes\)\. Trying Mistral next/.test(n)), notes.join(' | '));
+  assert.equal(unusableAnswer('generateStory', {scenes: [{narration: '  '}]}), 'returned a script with no scenes');
+  assert.equal(unusableAnswer('qualityCheck', {}), '');
+});
+
+test('when every provider returns no scenes the job gets a clear error', async () => {
+  const empty = {generateStory: async () => ({scenes: []})};
+  const chain = createFallbackProvider([{id: 'a', name: 'A', make: () => empty}, {id: 'b', name: 'B', make: () => empty}], {progress: () => {}});
+  await assert.rejects(chain.generateStory({}), /All script providers failed — A: returned a script with no scenes \| B: returned a script with no scenes/);
 });

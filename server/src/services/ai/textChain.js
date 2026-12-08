@@ -20,6 +20,17 @@ export function chainFor({order, fallbackEnabled = true, configured}) {
 }
 const short = e => String(e?.message || e || 'unknown error').replace(/\s+/g, ' ').slice(0, 160);
 
+// An answer that "worked" but is unusable counts as a failure, so the next provider is
+// tried instead of the job failing on it (8 Dec 2026: Cloudflare Llama answered with a
+// title and hook but "scenes": null, and Mistral/NVIDIA further down never got a turn).
+export function unusableAnswer(method, out) {
+  if (method === 'generateStory') {
+    const scenes = Array.isArray(out?.scenes) ? out.scenes.filter(s => String(s?.narration || '').trim()) : [];
+    if (!scenes.length) return 'returned a script with no scenes';
+  }
+  return '';
+}
+
 // A provider object that forwards every method call through the chain.
 export function createFallbackProvider(entries, {progress = aiProgress} = {}) {
   if (!entries.length) throw new Error('No script AI provider has an API key. Add one in Settings → AI providers.');
@@ -34,6 +45,8 @@ export function createFallbackProvider(entries, {progress = aiProgress} = {}) {
       if (typeof provider?.[method] !== 'function') continue;
       try {
         const out = await provider[method](...args);
+        const unusable = unusableAnswer(method, out);
+        if (unusable) throw new Error(unusable);
         if (i > 0) progress(`${e.name} answered (backup provider #${i + 1}).`, {provider: e.id});
         return out;
       } catch (err) {

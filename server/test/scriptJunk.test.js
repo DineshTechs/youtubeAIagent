@@ -43,3 +43,16 @@ test('a hook repeated once at the end for a loop is not junk; no scenes is', () 
 test('scriptShape is unchanged by the junk gate', () => {
   assert.equal(scriptShape(story(['a b c d e f']), {targetSeconds: 90, language: 'Hindi'}).expected, 207);
 });
+
+test('a normal-length script with a repeated line is not junk (8 Dec 2026, 8:45 pm)', () => {
+  const line = 'अपनी शक्ति और साहस को पहचानो।';
+  const r = scriptJunk(story([
+    'सांप ज़हरीला न हो, फिर भी उसे फुंकार ज़रूर करनी चाहिए। ' + line,
+    'एक गाँव में एक सीधा-सादा व्यापारी रहता था, जो कभी किसी से ऊँची आवाज़ में बात नहीं करता था। लोग उसकी इसी नरमी का फ़ायदा उठाने लगे और उधार लेकर पैसा लौटाना भूल जाते।',
+    'एक दिन उसने बाज़ार में सबके सामने साफ़ कह दिया कि अब बिना हिसाब के कोई उधार नहीं मिलेगा। उसने किसी को चोट नहीं पहुँचाई, बस अपनी दृढ़ता दिखाई। ' + line,
+    'अगले ही महीने सबने अपना कर्ज़ चुका दिया, क्योंकि अब वे जान गए थे कि वह कमज़ोर नहीं है। यही चाणक्य की सीख है: दया अच्छी है, पर दूसरों को यह न लगे कि तुम पर कोई भी हावी हो सकता है।',
+    'आज दफ़्तर में, दोस्तों में या परिवार में भी यही नियम काम करता है। विनम्र रहो, पर अपनी सीमा साफ़ बताओ, ताकि कोई तुम्हारी अच्छाई को कमज़ोरी न समझे। ' + line + ' और याद रखो, ' + line
+  ]), {targetSeconds: 90, language: 'Hindi'});
+  assert.ok(r.words > 120, String(r.words));
+  assert.equal(r.junk, false, r.reasons.join('; '));
+});
