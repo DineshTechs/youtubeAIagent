@@ -21,7 +21,7 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
-import {scriptShape,expectedWords} from '../utils/scriptShape.js';
+import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
@@ -186,6 +186,13 @@ async function processJob(job){
             else await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`The rewrite was not better; keeping the first script. The narration check will review it.`}}});
           }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Could not rewrite the script (${e.message}); keeping the first one.`}}});}
         }
+      }
+      // Stop here, before any pictures or narration, if the final script is clearly unusable.
+      // The topic is kept (the queue moves on only below) and the next attempt writes a new script.
+      {
+        const target=job.payload?.durationSec||engStory.targetSeconds||55;
+        const junk=scriptJunk(storyData,{targetSeconds:target,language:channelProfile.language});
+        if(junk.junk)throw new Error(`Script rejected before making pictures: ${junk.reasons.join('; ')}. No images or narration were made; the next attempt writes a new script.`);
       }
       // Move to the next queued topic only once the script exists, so a failed attempt keeps its topic.
       if(chosen.advanceQueue){const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(Number(series.topicCursor||0)+1)%Math.max(1,n)}});}

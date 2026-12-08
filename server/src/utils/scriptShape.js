@@ -31,3 +31,27 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
   });
   return {ok: problems.length === 0, words: total, expected, problems};
 }
+
+// Junk gate, run after the one rewrite and before any pictures or narration are made.
+// Stops only scripts that are clearly unusable, so a short but sensible script still goes on:
+// under 40% of the words the length needs, or one phrase said 3+ times
+// (8 Dec 2026: 71 of 207 words with "विद्या हार गया" four times, QA had scored it 95).
+const norm = w => String(w).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+export function scriptJunk(story, {targetSeconds = 45, language = 'English'} = {}) {
+  const scenes = Array.isArray(story?.scenes) ? story.scenes : [];
+  const all = scenes.flatMap(s => words(s?.narration)).map(norm).filter(Boolean);
+  const expected = expectedWords(targetSeconds, language);
+  const reasons = [];
+  if (!scenes.length) reasons.push('the script has no scenes');
+  else if (all.length < expected * 0.4) reasons.push(`only ${all.length} spoken words for a ${targetSeconds}-second video (about ${expected} needed)`);
+  const counts = new Map();
+  for (let i = 0; i + 2 < all.length; i++) {
+    const three = all.slice(i, i + 3);
+    if (three.filter(w => w.length >= 3).length < 2) continue;   // skip filler like "के लिए है"
+    const k = three.join(' ');
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const [phrase, times] = [...counts].sort((a, b) => b[1] - a[1])[0] || [];
+  if (times >= 3) reasons.push(`the phrase “${phrase}” is repeated ${times} times`);
+  return {junk: reasons.length > 0, words: all.length, expected, reasons};
+}
