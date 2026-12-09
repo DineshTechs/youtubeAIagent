@@ -46,7 +46,7 @@ export async function activeJobs(req,res,next){try{
   const jobs=await GenerationJob.find({status:{$in:['QUEUED','RUNNING']}}).sort({createdAt:1}).limit(10).populate('videoId','title status seriesId').lean();
   const seriesIds=[...new Set(jobs.map(j=>String(j.payload?.seriesId||j.videoId?.seriesId||'')).filter(Boolean))];
   const names=new Map((await Series.find({_id:{$in:seriesIds}}).select('name').lean()).map(s=>[String(s._id),s.name]));
-  res.json(jobs.map(j=>({_id:j._id,status:j.status,step:j.step,progress:j.progress,createdAt:j.createdAt,startedAt:j.startedAt,lastHeartbeatAt:j.lastHeartbeatAt,topic:j.payload?.topic||null,profileName:names.get(String(j.payload?.seriesId||j.videoId?.seriesId||''))||null,video:j.videoId?{_id:j.videoId._id,title:j.videoId.title,status:j.videoId.status}:null,logs:(j.logs||[]).slice(-12)})));
+  res.json(jobs.map(j=>({_id:j._id,seriesId:String(j.payload?.seriesId||j.videoId?.seriesId||'')||null,status:j.status,step:j.step,progress:j.progress,createdAt:j.createdAt,startedAt:j.startedAt,lastHeartbeatAt:j.lastHeartbeatAt,topic:j.payload?.topic||null,profileName:names.get(String(j.payload?.seriesId||j.videoId?.seriesId||''))||null,video:j.videoId?{_id:j.videoId._id,title:j.videoId.title,status:j.videoId.status}:null,logs:(j.logs||[]).slice(-12)})));
 }catch(e){next(e);}}
 
 // The most recent job (also a failed one that never produced a video), so the Create

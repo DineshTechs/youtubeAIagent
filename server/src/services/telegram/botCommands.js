@@ -18,6 +18,11 @@ export function missingFileMessage(file,platform=process.platform){
     : 'The video file is missing on this computer (it may have been cleaned up). Re-render the video in the dashboard to make it again.';
 }
 const ACTIVE=new Set(['QUEUED','RUNNING']);
+// A running job whose heartbeat is older than this is flagged in /status.
+const STALE_MS=5*60*1000;
+// Plain words for the job's current step in /status.
+const STEP_WORDS={STARTING:'starting',PLANNING:'planning',AI_PROVIDER:'connecting to the script AI',SCRIPT_GENERATING:'writing the script',YOUTUBE_OPTIMIZING:'writing the title and YouTube details',SCRIPT_QA:'checking the script',ASSETS_GENERATING:'making the pictures',VOICE:'recording the narration',VIDEO_RENDERING:'putting the video together',VIDEO_QA:'checking the finished video',RESUMING:'continuing where it stopped'};
+export function stepLabel(step){return STEP_WORDS[step]||(step?String(step).replace(/_/g,' ').toLowerCase():'starting');}
 const SKIPPABLE=new Set(['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED']);
 const CONFIRM={skip:true,approve:true,delete:true,upload:true,schedule:true,regen:true,rebuild:true};
 const EDITABLE=new Set(['AWAITING_APPROVAL','APPROVED','FAILED','CANCELLED','SCENE_REVIEW']);
@@ -258,9 +263,25 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       return tg.send(chatId,cmd==='pending'?`<b>${vids.length} awaiting approval</b> — tap one to review:`:'<b>Latest videos</b> — tap one:',listMarkup(vids));
     }
     if(cmd==='status'){
-      const vids=(await videosFor(profiles,{limit:20})).filter(v=>v.latestJob&&ACTIVE.has(v.latestJob.status));
-      if(!vids.length)return tg.send(chatId,'Nothing is being made right now. Use /new to start a video.');
-      return tg.send(chatId,`<b>In progress</b>\n${vids.map(v=>`• ${esc(short(v.title,60))} — ${v.latestJob.progress||0}% ${esc(String(v.latestJob.step||'').replace(/_/g,' ').toLowerCase())}`).join('\n')}`,listMarkup(vids));
+      // Every running and queued job for this chat's profiles - also those still writing the
+      // script, which have no video yet (the old list showed "nothing is being made" then).
+      const ids=new Set(profiles.map(p=>String(p.id)));
+      const all=await api('GET','/agent/active');
+      const jobs=(Array.isArray(all)?all:[]).filter(j=>ids.has(String(j.seriesId||'')));
+      if(!jobs.length)return tg.send(chatId,'Nothing is being made right now. Use /new to start a video.');
+      const t=now();
+      const name=j=>j.video?.title?esc(short(j.video.title,60)):j.topic?`New video about “${esc(short(j.topic,50))}”`:'New video (topic from the profile)';
+      const who=j=>profiles.length>1&&j.profileName?`${esc(j.profileName)}: `:'';
+      const running=jobs.filter(j=>j.status==='RUNNING'),queued=jobs.filter(j=>j.status==='QUEUED');
+      const runLine=j=>{
+        const quiet=j.lastHeartbeatAt&&t-new Date(j.lastHeartbeatAt).getTime()>STALE_MS;
+        return `• ${who(j)}${name(j)}\n   ${j.progress||0}% · ${esc(stepLabel(j.step))} · started ${ago(j.startedAt||j.createdAt,t)}${quiet?` · ⚠️ no activity for ${ago(j.lastHeartbeatAt,t).replace(' ago','')}`:''}`;
+      };
+      const parts=[];
+      if(running.length)parts.push(`<b>Being made now</b>\n${running.map(runLine).join('\n')}`);
+      if(queued.length)parts.push(`<b>Waiting to start</b> (${queued.length})\n${queued.map(j=>`• ${who(j)}${name(j)} · queued ${ago(j.createdAt,t)}`).join('\n')}\nThey start one at a time, after the video above.`);
+      const withVideo=jobs.filter(j=>j.video?._id).map(j=>({_id:j.video._id,title:j.video.title,status:j.video.status}));
+      return tg.send(chatId,parts.join('\n\n'),withVideo.length?listMarkup(withVideo):undefined);
     }
     return tg.send(chatId,`Unknown command. ${HELP}`);
   }

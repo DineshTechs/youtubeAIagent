@@ -215,3 +215,37 @@ test('"🗑 Delete" on Autopilot messages asks first, then deletes', async () =>
   await stranger.press('d:vx');
   assert.equal(stranger.calls.filter(c => c.method === 'DELETE').length, 0, 'another profile is refused');
 });
+
+test('/status shows jobs still writing the script and queued jobs, only for this chat', async () => {
+  const mins = m => new Date(Date.now() - m * 60000).toISOString();
+  const active = [
+    {_id: 'j1', seriesId: 'p1', profileName: 'Kalyug', status: 'RUNNING', step: 'YOUTUBE_OPTIMIZING', progress: 14, createdAt: mins(170), startedAt: mins(35), lastHeartbeatAt: mins(0), topic: null, video: null},
+    {_id: 'j2', seriesId: 'p1', profileName: 'Kalyug', status: 'QUEUED', progress: 0, createdAt: mins(120), topic: null, video: null},
+    {_id: 'j9', seriesId: 'p9', profileName: 'Other', status: 'RUNNING', step: 'VIDEO_RENDERING', progress: 80, createdAt: mins(5), video: {_id: 'vx', title: 'Other channel', status: 'VIDEO_RENDERING'}}
+  ];
+  const sent = [];
+  const bot = createBot({
+    tg: {send: async (chatId, text, markup) => { sent.push({text, markup}); return {}; }, edit: async () => {}, answer: async () => {}},
+    api: async (method, path) => (path === '/agent/active' ? active : []),
+    scope: c => (String(c) === '100' ? [{id: 'p1', name: 'Kalyug'}] : [])
+  });
+  await bot.handleUpdate({update_id: 9, message: {chat: {id: 100}, text: '/status', date: Math.floor(Date.now() / 1000)}});
+  const {text, markup} = sent.at(-1);
+  assert.match(text, /Being made now/);
+  assert.match(text, /New video \(topic from the profile\)\n   14% · writing the title and YouTube details · started 35 min ago/);
+  assert.match(text, /Waiting to start<\/b> \(1\)/);
+  assert.match(text, /queued 2 h ago/);
+  assert.doesNotMatch(text, /Other channel/, 'another chat\'s profile is not shown');
+  assert.doesNotMatch(text, /Nothing is being made/);
+  assert.equal(markup, undefined, 'no buttons when none of the jobs has a video yet');
+});
+
+test('/status says nothing is being made only when no job is running or queued, and flags a silent job', async () => {
+  const sent = [];
+  const make = active => createBot({tg: {send: async (c, text) => { sent.push(text); return {}; }, edit: async () => {}, answer: async () => {}}, api: async () => active, scope: () => [{id: 'p1', name: 'Kalyug'}]});
+  await make([]).handleUpdate({update_id: 1, message: {chat: {id: 1}, text: '/status', date: Math.floor(Date.now() / 1000)}});
+  assert.match(sent.at(-1), /Nothing is being made right now/);
+  const old = new Date(Date.now() - 20 * 60000).toISOString();
+  await make([{_id: 'j', seriesId: 'p1', status: 'RUNNING', step: 'ASSETS_GENERATING', progress: 30, createdAt: old, startedAt: old, lastHeartbeatAt: old, video: {_id: 'v', title: 'Stuck one', status: 'ASSETS_GENERATING'}}]).handleUpdate({update_id: 2, message: {chat: {id: 1}, text: '/status', date: Math.floor(Date.now() / 1000)}});
+  assert.match(sent.at(-1), /Stuck one\n   30% · making the pictures · started 20 min ago · ⚠️ no activity for 20 min/);
+});
