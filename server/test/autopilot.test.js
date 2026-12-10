@@ -157,3 +157,11 @@ test('a held video follows what you did with it', () => {
   assert.equal(heldDecision({video: {status: 'APPROVED'}, now, approvedAt: new Date('2026-12-01T09:58:00Z')}).action, 'wait', '5 minutes to pick your own time');
   assert.equal(heldDecision({video: {status: 'APPROVED'}, now, approvedAt: new Date('2026-12-01T09:50:00Z')}).action, 'book');
 });
+
+test('a video narrated by a backup voice is held for approval, even when the gender matches', () => {
+  const base = {status: 'AWAITING_APPROVAL', qa: {pass: true, score: 95, checks: []}, renderPath: '/v.mp4'};
+  const s = normalizeAutopilot({});
+  const sameGender = autopilotProblems({...base, narrationVoice: {backup: true, genderKept: true, provider: 'google', providerName: 'Google Cloud TTS', voice: 'hi-IN-Wavenet-B', mainProvider: 'AI Awaaz (MCP)', mainError: 'AI Awaaz (MCP): terminated'}}, s);
+  assert.ok(sameGender.some(p => /Narrated by the backup Google Cloud TTS \(voice hi-IN-Wavenet-B\) because AI Awaaz \(MCP\) failed: terminated/.test(p)), sameGender.join(' | '));
+  assert.deepEqual(autopilotProblems({...base, narrationVoice: {backup: false, provider: 'aiawaaz'}}, s), []);
+});

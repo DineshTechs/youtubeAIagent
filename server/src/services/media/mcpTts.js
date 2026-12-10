@@ -43,7 +43,26 @@ export function retryDelayMs(retryAfter,attempt,{maxMs=60000}={}){
 }
 const defaultSleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-export function createMcpClient({url=DEFAULT_MCP_TTS_URL,apiKey,maxRetries=3,sleep=defaultSleep,onRequest}={},fetchImpl=fetch){
+// Reused connections for AI Awaaz (and the relay in front of it). On this hosting each
+// new HTTPS connection takes ~11 s to set up (10 Dec 2026: DNS 0.02 s, connect 0.13 s,
+// TLS 11.2 s), and Node's default closes an idle connection after 4 s, so almost every
+// request paid that again. With this pool the handshake happens about once per video.
+// If the undici package is not installed, the normal fetch is used (nothing breaks).
+const KEEP_ALIVE_MS=60000;
+let pooledFetch=null;
+export async function mcpFetch(url,opts){
+  if(pooledFetch===null){
+    try{
+      const {Agent,fetch:undiciFetch}=await import('undici');
+      const agent=new Agent({keepAliveTimeout:KEEP_ALIVE_MS,keepAliveMaxTimeout:10*60000,connections:4});
+      pooledFetch=(u,o)=>undiciFetch(u,{...o,dispatcher:agent});
+    }catch{pooledFetch=false;}
+  }
+  return pooledFetch?pooledFetch(url,opts):fetch(url,opts);
+}
+export function _resetMcpFetch(){pooledFetch=null;}
+
+export function createMcpClient({url=DEFAULT_MCP_TTS_URL,apiKey,maxRetries=3,sleep=defaultSleep,onRequest}={},fetchImpl=mcpFetch){
   let sessionId=null,nextId=1,ready=null;
   async function post(body,{notify=false}={}){
     const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream','MCP-Protocol-Version':PROTOCOL_VERSION};
@@ -74,7 +93,14 @@ export function createMcpClient({url=DEFAULT_MCP_TTS_URL,apiKey,maxRetries=3,sle
         e.retryAfterSeconds=wait;throw e;
       }
       if(notify)return null;
-      const text=await r.text();
+      // The connection can also drop while the answer is still arriving (Node reports just
+      // "terminated"). That used to switch the whole video to the backup voice at once
+      // (10 Dec 2026); now it is retried like a dropped connection before the answer.
+      let text;
+      try{text=await r.text();}catch(e){
+        if((isRetryableNetworkError(e)||/terminated|other side closed/i.test(e?.message||''))&&attempt<Math.min(maxRetries,2)){await sleep(retryDelayMs(null,attempt));continue;}
+        throw new McpError(`the connection dropped while AI Awaaz was answering (${e?.cause?.code||e?.message||'terminated'}).`);
+      }
       if(r.status===401||r.status===403)throw new McpError(`the API key was rejected (HTTP ${r.status}). Check the AI Awaaz key in Settings → Narration.`,r.status);
       if(r.status===404&&sessionId){const e=new McpError('the session expired.',404);e.sessionExpired=true;throw e;}
       if(!r.ok)throw new McpError(`HTTP ${r.status}: ${text.slice(0,300)}`,r.status);
@@ -154,7 +180,7 @@ export function buildTtsArgs(tool,{text,voice,language,speed,model}){
   return args;
 }
 // Extracts audio from a tools/call result: inline audio, an embedded resource, base64 in JSON, or a download URL.
-export async function audioFromResult(result,fetchImpl=fetch,{mcpUrl}={}){
+export async function audioFromResult(result,fetchImpl=mcpFetch,{mcpUrl}={}){
   const content=result?.content||[];
   for(const c of content){
     if(c.type==='audio'&&c.data)return Buffer.from(c.data,'base64');
@@ -205,7 +231,7 @@ async function enhanceText(client,tool,text){
     return typeof out==='string'&&out.trim().length>=text.length*0.5?out.trim():text;
   }catch{return text;}
 }
-export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,language,text,enhance=false,sleep,gapMs},fetchImpl=fetch){
+export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,language,text,enhance=false,sleep,gapMs},fetchImpl=mcpFetch){
   if(!apiKey)throw new McpError('add your AI Awaaz API key in Settings → Narration.',401);
   return withSession({url,apiKey,sleep,gapMs},fetchImpl,async({client,tools})=>{
     const tool=findTtsTool(tools,preferredTool);
@@ -298,7 +324,7 @@ async function listVoicesWith(client,voicesTool,language,models=[]){
 // For Settings: tools, the detected speech tool and (if available) voices.
 // Repeated clicks on "Connect & load voices" within a minute reuse the last answer.
 const DESCRIBE_TTL_MS=60*1000;const describeCache=new Map();
-export async function mcpDescribe({url,apiKey,language='hi',sleep,gapMs,refresh=false},fetchImpl=fetch){
+export async function mcpDescribe({url,apiKey,language='hi',sleep,gapMs,refresh=false},fetchImpl=mcpFetch){
   if(!apiKey)throw new McpError('add your AI Awaaz API key first.',401);
   const key=`${url}|${apiKey}|${language}`;const hit=describeCache.get(key);
   if(!refresh&&hit&&hit.fetchImpl===fetchImpl&&Date.now()-hit.at<DESCRIBE_TTL_MS)return hit.value;
@@ -349,7 +375,7 @@ export function textFromSttResult(result){
   if(result?.isError)throw new McpError(String(t||'speech-to-text failed'));
   return String(t||'').trim();
 }
-export async function mcpTranscribe({url,apiKey,audio,fileName,language,sleep,gapMs},fetchImpl=fetch){
+export async function mcpTranscribe({url,apiKey,audio,fileName,language,sleep,gapMs},fetchImpl=mcpFetch){
   if(!apiKey)throw new McpError('add your AI Awaaz API key in Settings → API keys.',401);
   return withSession({url,apiKey,sleep,gapMs},fetchImpl,async({client,tools})=>{
     const tool=findSttTool(tools);
@@ -358,7 +384,7 @@ export async function mcpTranscribe({url,apiKey,audio,fileName,language,sleep,ga
   });
 }
 // For Settings → Narration check → Test: which tool would be used and how.
-export async function mcpSttInfo({url,apiKey,sleep,gapMs},fetchImpl=fetch){
+export async function mcpSttInfo({url,apiKey,sleep,gapMs},fetchImpl=mcpFetch){
   if(!apiKey)throw new McpError('add your AI Awaaz API key in Settings → API keys.',401);
   return withSession({url,apiKey,sleep,gapMs},fetchImpl,async({tools})=>{
     const tool=findSttTool(tools);
