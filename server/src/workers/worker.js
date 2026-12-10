@@ -9,7 +9,7 @@ import Story from '../models/Story.js';
 import Video from '../models/Video.js';
 import GenerationJob from '../models/GenerationJob.js';
 import {getActiveProvider, getAISettings, getMediaSettings, mediaChain, mediaOverride} from '../services/ai/index.js';
-import {aiEvents} from '../services/ai/aiEvents.js';
+import {aiEvents,stopScope} from '../services/ai/aiEvents.js';
 import {env} from '../config/env.js';
 import {generateImage,generateSpeech,currentSpeechVoice,lastImageProvider} from '../services/media/openaiMedia.js';
 import {speechSignature,readNarrationNote,writeNarrationNote,canReuseNarration,reuseProblem} from '../services/media/narrationReuse.js';
@@ -107,7 +107,15 @@ async function assertNotCancelled(jobId,videoId,attempt=0){
   }
 }
 
-async function processJob(job){
+// Each job runs with a Stop check that AI calls can see (services/ai/aiEvents.js), so the
+// Stop button also works while a slow AI request is waiting, not only between stages.
+async function jobStopped(jobId){
+  const current=await GenerationJob.findById(jobId).select('status cancelRequested').lean();
+  return current?.status==='CANCELLED'||Boolean(current?.cancelRequested);
+}
+function processJob(job){return stopScope.run(()=>jobStopped(job._id),()=>runJob(job));}
+
+async function runJob(job){
   busy=true;
   const jobId=job._id;
   currentJobId=jobId;

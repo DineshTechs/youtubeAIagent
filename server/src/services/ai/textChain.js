@@ -1,6 +1,6 @@
 // Script provider priority: providers are tried in the user's order; when one fails
 // (no answer, rate limit, retired model, bad output…) the next one is tried.
-import {aiProgress} from './aiEvents.js';
+import {aiProgress, stopRequested, stoppedError, untilStopped} from './aiEvents.js';
 
 // Saved order of ENABLED providers, or (first time) the active one then every other
 // provider that has a key, in catalog order.
@@ -40,16 +40,18 @@ export function createFallbackProvider(entries, {progress = aiProgress} = {}) {
     const failures = [];
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
+      if (await stopRequested()) throw stoppedError();   // Stop pressed: don't start another AI
       let provider;
       try { provider = instance(e); } catch (err) { failures.push(`${e.name}: ${short(err)}`); continue; }
       if (typeof provider?.[method] !== 'function') continue;
       try {
-        const out = await provider[method](...args);
+        const out = await untilStopped(provider[method](...args));
         const unusable = unusableAnswer(method, out);
         if (unusable) throw new Error(unusable);
         if (i > 0) progress(`${e.name} answered (backup provider #${i + 1}).`, {provider: e.id});
         return out;
       } catch (err) {
+        if (err?.code === 'JOB_CANCELLED') throw err;      // Stop is not a provider failure
         failures.push(`${e.name}: ${short(err)}`);
         const next = entries.slice(i + 1).find(x => x);
         if (next) progress(`${e.name} failed (${short(err)}). Trying ${next.name} next.`, {provider: e.id, level: 'warning'});

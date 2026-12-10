@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolvePriority, chainFor, createFallbackProvider, unusableAnswer} from '../src/services/ai/textChain.js';
+import {stopScope} from '../src/services/ai/aiEvents.js';
 
 const ids = ['gemini', 'groq', 'cerebras', 'openrouter', 'mistral', 'nvidia', 'openai', 'mock'];
 const keyed = new Set(['gemini', 'groq', 'mistral', 'nvidia']);
@@ -68,4 +69,26 @@ test('when every provider returns no scenes the job gets a clear error', async (
   const empty = {generateStory: async () => ({scenes: []})};
   const chain = createFallbackProvider([{id: 'a', name: 'A', make: () => empty}, {id: 'b', name: 'B', make: () => empty}], {progress: () => {}});
   await assert.rejects(chain.generateStory({}), /All script providers failed — A: returned a script with no scenes \| B: returned a script with no scenes/);
+});
+
+test('Stop ends a slow AI call within seconds and does not try the next provider', async () => {
+  let stopped = false, nextCalled = false;
+  const slow = {generateStory: () => new Promise(resolve => setTimeout(() => resolve({scenes: [{narration: 'late'}]}), 60000).unref())};
+  const chain = createFallbackProvider([
+    {id: 'nvidia', name: 'NVIDIA', make: () => slow},
+    {id: 'groq', name: 'Groq', make: () => ({generateStory: async () => { nextCalled = true; return {scenes: [{narration: 'x'}]}; }})}
+  ], {progress: () => {}});
+  setTimeout(() => { stopped = true; }, 200);
+  const started = Date.now();
+  await assert.rejects(stopScope.run(async () => stopped, () => chain.generateStory({})), e => e.code === 'JOB_CANCELLED');
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+  assert.equal(nextCalled, false);
+});
+
+test('Stop pressed before an AI step starts calls no provider; outside a job nothing changes', async () => {
+  let called = false;
+  const chain = createFallbackProvider([{id: 'a', name: 'A', make: () => ({generateStory: async () => { called = true; return {scenes: [{narration: 'x'}]}; }})}], {progress: () => {}});
+  await assert.rejects(stopScope.run(async () => true, () => chain.generateStory({})), e => e.code === 'JOB_CANCELLED');
+  assert.equal(called, false);
+  assert.deepEqual(await chain.generateStory({}), {scenes: [{narration: 'x'}]});
 });

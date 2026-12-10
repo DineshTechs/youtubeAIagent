@@ -96,7 +96,9 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
       e.modelUnavailable = true; e.status = r.status;
       throw e;
     }
-    throw new Error(`${label} request failed (${r.status}): ${text.slice(0, 1200)}`);
+    const e = new Error(`${label} request failed (${r.status}): ${text.slice(0, 1200)}`);
+    e.status = r.status;
+    throw e;
   }
   let data;
   try { data = JSON.parse(text); } catch { throw new Error(`${label} returned an invalid API response.`); }
@@ -134,6 +136,13 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
   // generation. Retry once without JSON mode; the prompt still requires JSON,
   // and our parser validates/recoveries the returned object locally.
   if (firstError?.modelUnavailable) throw firstError;
+  // The text-mode retry is only for answers the JSON validator rejected. After a timeout
+  // (the same model would just be slow again) or an account refusal (401/402/403: key,
+  // plan or permission) it only doubled the wait, so the next provider is tried instead.
+  if (firstError?.name === 'TimeoutError' || firstError?.name === 'AbortError') {
+    throw new Error(`${label} timed out after ${Math.round(Number(process.env.TEXT_REQUEST_TIMEOUT_MS || 180000) / 1000)}s without an answer.`);
+  }
+  if ([401, 402, 403].includes(firstError?.status)) throw firstError;
   try {
     const fallback = await callGroq({ baseUrl, apiKey, model, prompt, label: `${label} text fallback`, jsonMode: false, temperature, maxOutputTokens });
     return parseJson(fallback.content, label);

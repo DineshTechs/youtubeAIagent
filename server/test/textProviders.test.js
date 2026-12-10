@@ -94,3 +94,23 @@ test('reasoning models: <think> blocks before the JSON are ignored', async () =>
     assert.deepEqual(out, {ok: true, message: 'hi'});
   } finally { globalThis.fetch = realFetch; }
 });
+
+// Regression 2026-12-10: Mistral refused with 402 ("You need a subscription") and NVIDIA
+// timed out after 3 min, and each was then asked a second time in text mode for nothing.
+test('an account refusal (402) or a timeout is not retried in text mode', async () => {
+  const realFetch = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({object: 'error', message: 'You need a subscription to access this model.'}), {status: 402}); };
+  try {
+    await assert.rejects(compatibleProvider({name: 'Mistral', apiKey: 'mistral-key-123456', baseUrl: 'https://api.mistral.ai/v1', model: 'magistral-small-latest'}).generateJson('Return JSON', {}, 'Mistral yt-seo'), /\(402\)/);
+    assert.equal(calls, 1);
+    calls = 0;
+    globalThis.fetch = async () => { calls++; const e = new Error('The operation was aborted due to timeout'); e.name = 'TimeoutError'; throw e; };
+    await assert.rejects(compatibleProvider({name: 'NVIDIA', apiKey: 'nvapi-123456789', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'x/slow'}).generateJson('Return JSON', {}, 'NVIDIA visual director'), /timed out after \d+s without an answer/);
+    assert.equal(calls, 1);
+    calls = 0;
+    // A broken-JSON answer still gets its one text-mode retry.
+    globalThis.fetch = async () => { calls++; return calls === 1 ? new Response('{"error":{"message":"json_validate_failed"}}', {status: 400}) : new Response(JSON.stringify({choices: [{message: {content: '{"ok":true}'}}]}), {status: 200}); };
+    assert.deepEqual(await compatibleProvider({name: 'Groq', apiKey: 'gsk_123456789', baseUrl: 'https://api.groq.com/openai/v1', model: 'm'}).generateJson('Return JSON', {}, 'Groq x'), {ok: true});
+    assert.equal(calls, 2);
+  } finally { globalThis.fetch = realFetch; }
+});
