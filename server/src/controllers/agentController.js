@@ -1,5 +1,6 @@
 import {enqueueGeneration} from '../workers/queue.js';
 import GenerationJob from '../models/GenerationJob.js';
+import Video from '../models/Video.js';
 import { getAISettings } from '../services/ai/index.js';
 import Series from '../models/Series.js';
 import {notify} from '../services/telegram/notifier.js';
@@ -42,6 +43,23 @@ export async function getStatus(req,res,next){try{const job=await GenerationJob.
 
 // Jobs that are queued or running right now (from the dashboard, Telegram or Autopilot),
 // so the app can show their progress after a page reload.
+// Stop a job by its id. Works in every stage, also while the script is still being
+// written (no video exists yet, so the per-video Cancel cannot be used then).
+export async function cancelJob(req,res,next){try{
+  const job=await GenerationJob.findById(req.params.id);
+  if(!job)return res.status(404).json({error:'Job not found'});
+  if(!['QUEUED','RUNNING'].includes(job.status))return res.status(409).json({error:`This video is not being made any more (${String(job.status).toLowerCase()}).`});
+  if(job.status==='QUEUED'){
+    const at=new Date();
+    await GenerationJob.findByIdAndUpdate(job._id,{$set:{status:'CANCELLED',cancelRequested:true,cancelledAt:at,completedAt:at,step:'CANCELLED'},$push:{logs:{at,message:'Stopped by you before it started.',level:'warning'}}});
+    if(job.videoId)await Video.findByIdAndUpdate(job.videoId,{$set:{status:'CANCELLED'},$push:{statusHistory:{status:'CANCELLED',message:'Stopped before it started.',attempt:job.retryCount||0,source:'VIDEO'}}});
+    notify('cancelled',{videoId:job.videoId?String(job.videoId):undefined,message:'Stopped before it started.'});
+    return res.json({ok:true,jobId:job._id,status:'CANCELLED'});
+  }
+  await GenerationJob.findByIdAndUpdate(job._id,{$set:{cancelRequested:true},$push:{logs:{at:new Date(),message:'Stop requested by you. It stops within a few seconds, or when the current picture or render step ends.',level:'warning'}}});
+  res.json({ok:true,jobId:job._id,status:'CANCELLATION_REQUESTED'});
+}catch(e){next(e);}}
+
 export async function activeJobs(req,res,next){try{
   const jobs=await GenerationJob.find({status:{$in:['QUEUED','RUNNING']}}).sort({createdAt:1}).limit(10).populate('videoId','title status seriesId').lean();
   const seriesIds=[...new Set(jobs.map(j=>String(j.payload?.seriesId||j.videoId?.seriesId||'')).filter(Boolean))];

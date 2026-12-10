@@ -137,8 +137,10 @@ async function advanceGenerating(run,series,settings){
     await Video.updateOne({_id:video._id},{$push:{statusHistory:{status:'APPROVED',message:`Approved automatically by Autopilot (QA ${video.qa?.score ?? 'n/a'}/100).`,at:new Date(),attempt:0,source:'AUTOPILOT'}}});
     return note(run,{status:'APPROVED',nextActionAt:null},`Passed automatic checks (QA ${video.qa?.score ?? 'n/a'}/100) and was approved.`);
   }
-  // Failed or cancelled: one more attempt, then give up.
-  if(job.status==='FAILED'||job.status==='CANCELLED'||['FAILED','CANCELLED'].includes(video?.status)){
+  // Stopped by you (a cancel only ever comes from the Stop/Cancel button): no new attempt.
+  if(job.status==='CANCELLED')return note(run,{status:'SKIPPED',nextActionAt:null},'You stopped this video, so Autopilot does not make it again. The next slot gets a new video as usual.');
+  // Failed: one more attempt, then give up.
+  if(job.status==='FAILED'||['FAILED','CANCELLED'].includes(video?.status)){
     if(run.attempts>=MAX_GENERATION_ATTEMPTS)return problem(run,series,'FAILED',`Generation failed after ${run.attempts} attempts: ${job.error||video?.error||job.status}`);
     try{
       const r=video?await internalApi('POST',`/videos/${video._id}/retry`):await internalApi('POST','/agent/generate',{seriesId:String(series._id)});
