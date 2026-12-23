@@ -22,7 +22,7 @@ const clientDist=process.env.CLIENT_DIST?path.resolve(process.env.CLIENT_DIST):p
 const landingDir=process.env.LANDING_DIR?path.resolve(process.env.LANDING_DIR):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/landing');
 // Telegram mini app page (client/miniapp), opened from the bot's menu button.
 const miniAppDir=process.env.MINIAPP_DIR?path.resolve(process.env.MINIAPP_DIR):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/miniapp');
-app.get('/tg',(req,res)=>res.redirect(302,'/tg/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):'')));
+app.get(/^\/tg$/,(req,res)=>res.redirect(302,'/tg/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):''))); // exact /tg only: a plain '/tg' route also matches '/tg/' and looped (23 Dec 2026)
 app.use('/tg',express.static(miniAppDir,{index:'index.html',setHeaders:res=>{res.setHeader('Cache-Control','no-cache');res.setHeader('X-Robots-Tag','noindex');}}));
 // Pages, scripts and styles are re-checked on every visit so updates show at once; images may be cached for a day.
 const noCacheHtml={index:false,maxAge:'1d',setHeaders:(res,file)=>{if(/\.(html|js|css)$/.test(file))res.setHeader('Cache-Control','no-cache');}};
