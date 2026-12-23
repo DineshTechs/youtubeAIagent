@@ -23,6 +23,8 @@ export const pollUpdates=(token,offset,timeoutSec=25,f,signal)=>call(token,'getU
 export const answerCallback=(token,id,text,f)=>call(token,'answerCallbackQuery',{callback_query_id:id,text:String(text||'').slice(0,200)},f);
 export const editMessage=(token,chatId,messageId,text,f,extra={})=>call(token,'editMessageText',{chat_id:chatId,message_id:messageId,text:String(text).slice(0,4096),parse_mode:'HTML',link_preview_options:{is_disabled:true},...extra},f);
 export const setCommands=(token,commands,f)=>call(token,'setMyCommands',{commands},f);
+// The button next to the message box that opens the mini app (default for all private chats).
+export const setMenuButton=(token,url,text='Open app',f)=>call(token,'setChatMenuButton',{menu_button:{type:'web_app',text,web_app:{url}}},f);
 export async function sendVideo(token,chatId,filePath,caption,f,extra={}){
   const bytes=await fs.readFile(filePath);
   if(bytes.length>MAX_VIDEO_BYTES)throw new TelegramError('Video is larger than Telegram\'s 50 MB bot limit.',413);

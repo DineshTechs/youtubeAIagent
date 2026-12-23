@@ -51,13 +51,13 @@ export function channelProfileSummary(profile){return {niche:profile.niche,audie
 
 // Explicit, non-JSON instructions for profile rules the script model must follow.
 // Length and explanation rules. Only added when the worker sets profile.scriptTarget
-// ({seconds, words}) for a real generation, so other callers see no change.
+// ({seconds, words} = the maximum) for a real generation, so other callers see no change.
 export function depthDirectives(t){
   const seconds=Number(t?.seconds),words=Number(t?.words);
   if(!seconds||!words)return '';
   return [
-    `LENGTH (most important): the narration of all scenes together must be about ${words} spoken words (about ${seconds} seconds). Do not stop early. After the hook, every scene has 2-4 complete spoken sentences.`,
-    `This length and the channel premise take priority over any length, pacing or "fast cuts" mentioned in the channel strategy or channel research summary above.`,
+    `LENGTH: ${seconds} seconds is the MAXIMUM, not a target. The narration of all scenes together must stay under about ${words} spoken words. Write exactly as much as the idea needs to be complete and clearly explained: shorter is good when nothing is missing, but never cut the example or the explanation short to save time, and never pad with repetition or filler to fill time.`,
+    `This limit and the channel premise take priority over any length, pacing or "fast cuts" mentioned in the channel strategy or channel research summary above. After the hook, use complete spoken sentences.`,
     `EXPLAIN, do not just state. When the video teaches a lesson, idea or fact, build it in this order across the scenes: (1) the hook; (2) the teaching itself in plain words; (3) one concrete example - a specific person in a specific situation, what they did and what happened because of it - and the example must clearly prove this exact teaching, never a loosely related or contradicting one; (4) say in so many words how the example shows the teaching and why it works; (5) how the viewer can use it in today's life (work, money, friends, family); (6) one practical takeaway.`,
     `Every claim needs its reason or example. Never end a scene on a bare statement the viewer has to take on trust, and never leave the story unfinished.`
   ].join(' ');

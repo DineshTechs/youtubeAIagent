@@ -24,13 +24,17 @@ export function originAllowed(origin, host, {production, allowed}) {
 const STRICT_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const G = 'https://www.googletagmanager.com https://*.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://*.google.co.in';
 const PUBLIC_CSP = `default-src 'self'; script-src 'self' https://www.googletagmanager.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${G}; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ${G}; frame-src https://www.googletagmanager.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`;
+// The Telegram mini app page (/tg/) loads Telegram's own script and is shown inside
+// Telegram (an iframe on web.telegram.org); everything else stays as strict as before.
+const MINIAPP_CSP = STRICT_CSP.replace("script-src 'self'", "script-src 'self' https://telegram.org").replace("frame-ancestors 'none'", 'frame-ancestors https://web.telegram.org https://*.telegram.org');
 export const isPublicPage = p => p === '/' || /^\/(privacy|terms)(\.html)?$/.test(p) || p.startsWith('/landing/');
-export function contentSecurityPolicy(p) { return isPublicPage(p) ? PUBLIC_CSP : STRICT_CSP; }
+export const isMiniAppPage = p => p === '/tg' || p.startsWith('/tg/');
+export function contentSecurityPolicy(p) { return isMiniAppPage(p) ? MINIAPP_CSP : isPublicPage(p) ? PUBLIC_CSP : STRICT_CSP; }
 
 export function securityHeaders({production}) {
   return (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    if (!isMiniAppPage(req.path)) res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', isPublicPage(req.path) ? 'strict-origin-when-cross-origin' : 'same-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');

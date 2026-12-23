@@ -164,8 +164,8 @@ async function runJob(job){
       const arc=job.payload?.topic?nextPart({storyParts:engStory.storyParts}):nextPart({storyParts:engStory.storyParts,previous:previousStory});
       let insights='';
       if(engStory.learnFromAnalytics){try{insights=(await channelInsights(series._id))?.summary||'';}catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Channel stats not used this time: ${e.message}`}}});}}
-      // The script must be written for this video's real length (e.g. 90 s from the profile),
-      // not the shorter engagement default, so the prompt never asks for two lengths.
+      // The profile's length (e.g. 90 s) is the MAXIMUM for the script, not a target; it is
+      // used instead of the engagement default so the prompt never names two lengths.
       const scriptSeconds=job.payload?.durationSec||engStory.targetSeconds||55;
       const scriptLanguage=channelProfile.language||series.language;
       channelProfile={...channelProfile,retention:retentionPlan({...engStory,targetSeconds:scriptSeconds},{arc,insights,language:scriptLanguage}),scriptTarget:{seconds:scriptSeconds,words:expectedWords(scriptSeconds,scriptLanguage)}};
@@ -186,7 +186,7 @@ async function runJob(job){
         const target=job.payload?.durationSec||engStory.targetSeconds||55;
         const shape=scriptShape(storyData,{targetSeconds:target,language:channelProfile.language});
         if(!shape.ok){
-          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Script is too thin (${shape.problems.join('; ')}). Writing it once more.`}}});
+          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Script needs another pass (${shape.problems.join('; ')}). Writing it once more.`}}});
           try{
             const again=await aiProvider.generateStory({series,channelProfile:{...channelProfile,scriptFeedback:shape.problems},characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:target,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description});
             const shape2=scriptShape(again,{targetSeconds:target,language:channelProfile.language});

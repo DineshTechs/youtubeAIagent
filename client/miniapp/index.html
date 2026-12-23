@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Video Agent</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <select id="profile" class="profile" aria-label="Channel profile" hidden></select>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="now" aria-selected="true">Now</button>
+    <button role="tab" data-tab="videos" aria-selected="false">Videos</button>
+    <button role="tab" data-tab="autopilot" aria-selected="false">Autopilot</button>
+  </nav>
+</header>
+<main>
+  <p id="notice" class="notice" hidden></p>
+
+  <section id="tab-now" class="tab">
+    <h2 class="head">Being made</h2>
+    <div id="jobs" class="group"></div>
+    <h2 class="head">New video</h2>
+    <form id="newForm" class="group pad">
+      <label for="topic" class="hint">Topic (optional; leave empty to use the profile's topic list)</label>
+      <textarea id="topic" rows="2" maxlength="600" placeholder="e.g. Why a calm mind wins arguments"></textarea>
+      <button type="submit" class="btn primary">Create video</button>
+    </form>
+  </section>
+
+  <section id="tab-videos" class="tab" hidden>
+    <div id="videos"></div>
+  </section>
+
+  <section id="tab-autopilot" class="tab" hidden>
+    <div id="autopilot"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

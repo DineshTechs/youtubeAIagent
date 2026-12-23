@@ -1,4 +1,5 @@
 import siteRoutes from './routes/siteRoutes.js';
+import miniAppRoutes from './routes/miniAppRoutes.js';
 import {createSecurity} from './security/httpSecurity.js'; import {loadKey} from './services/secretBox.js'; import {existsSync,statSync} from 'node:fs'; import {fileURLToPath} from 'node:url';
 import {STARTED_AT,codeChangedSinceStart} from './utils/codeFreshness.js';
 import express from 'express'; import pinoHttp from 'pino-http'; import path from 'node:path';
@@ -8,7 +9,10 @@ const security=createSecurity({appKey:loadKey()});
 const app=express(); app.disable('x-powered-by');
 if(security.config.production||process.env.TRUST_PROXY)app.set('trust proxy',Number(process.env.TRUST_PROXY||1)); // behind Apache/Passenger/Nginx: real client IP and https
 app.use(security.headers); app.use(security.cors); app.use(express.json({limit:'2mb'})); app.use(pinoHttp({serializers:{req:r=>({method:r.method,url:String(r.url||'').replace(/([?&](code|state)=)[^&]*/g,'$1[redacted]')})}}));
-app.use('/api/auth',security.router); app.use(security.protect);
+app.use('/api/auth',security.router);
+// Telegram mini app API: checked with Telegram's signed login instead of the dashboard login.
+app.use('/api/tg',miniAppRoutes);
+app.use(security.protect);
 // Without a login, /api/health only says the server is up (no details for strangers).
 app.get('/api/health',(req,res)=>res.json(security.authenticated(req)?{ok:true,service:'youtube-ai-agent',version:'1.5.0',mediaMock:env.mediaMock,openaiConfigured:Boolean(env.openaiKey),startedAt:new Date(STARTED_AT).toISOString(),restartNeeded:codeChangedSinceStart(path.resolve(process.cwd(),'src')),authRequired:security.config.required}:{ok:true,authRequired:security.config.required}));
 app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes); app.use('/api/analytics',analyticsRoutes);
@@ -16,6 +20,10 @@ app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve(
 const clientDist=process.env.CLIENT_DIST?path.resolve(process.env.CLIENT_DIST):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/dist');
 // Public home page at /, dashboard at /app/ (needs `npm run build`; on your PC the dev dashboard is on :5173).
 const landingDir=process.env.LANDING_DIR?path.resolve(process.env.LANDING_DIR):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/landing');
+// Telegram mini app page (client/miniapp), opened from the bot's menu button.
+const miniAppDir=process.env.MINIAPP_DIR?path.resolve(process.env.MINIAPP_DIR):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/miniapp');
+app.get('/tg',(req,res)=>res.redirect(302,'/tg/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):'')));
+app.use('/tg',express.static(miniAppDir,{index:'index.html',setHeaders:res=>{res.setHeader('Cache-Control','no-cache');res.setHeader('X-Robots-Tag','noindex');}}));
 // Pages, scripts and styles are re-checked on every visit so updates show at once; images may be cached for a day.
 const noCacheHtml={index:false,maxAge:'1d',setHeaders:(res,file)=>{if(/\.(html|js|css)$/.test(file))res.setHeader('Cache-Control','no-cache');}};
 if(existsSync(path.join(landingDir,'index.html'))){
@@ -30,7 +38,7 @@ if(existsSync(path.join(landingDir,'index.html'))){
 }
 // Search engines: index the home page only; never the dashboard, API or videos.
 const siteUrl=()=>String(process.env.PUBLIC_URL||'https://aividman.store').trim().replace(/\/+$/,'');
-app.get('/robots.txt',(_req,res)=>res.type('text/plain').send(`User-agent: *\nDisallow: /app/\nDisallow: /api/\nDisallow: /storage/\n\nSitemap: ${siteUrl()}/sitemap.xml\n`));
+app.get('/robots.txt',(_req,res)=>res.type('text/plain').send(`User-agent: *\nDisallow: /app/\nDisallow: /tg/\nDisallow: /api/\nDisallow: /storage/\n\nSitemap: ${siteUrl()}/sitemap.xml\n`));
 app.get('/sitemap.xml',(_req,res)=>{let mod='';try{mod=statSync(path.join(landingDir,'index.html')).mtime.toISOString().slice(0,10);}catch{}res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${siteUrl()}/</loc>${mod?`<lastmod>${mod}</lastmod>`:''}<changefreq>weekly</changefreq><priority>1.0</priority></url>\n  <url><loc>${siteUrl()}/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>\n  <url><loc>${siteUrl()}/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>\n</urlset>\n`);});
 app.get(/^\/app$/,(req,res)=>res.redirect(302,'/app/'+(req.url.includes('?')?req.url.slice(req.url.indexOf('?')):''))); // exact /app only (a plain '/app' route also matches '/app/' and looped)
 if(existsSync(path.join(clientDist,'index.html'))){

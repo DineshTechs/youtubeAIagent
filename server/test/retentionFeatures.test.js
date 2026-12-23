@@ -41,7 +41,7 @@ test('multi-part stories continue the previous part and stop after the last', ()
 test('script instructions include hook, length, loop, part and stats rules', () => {
   const plan = retentionPlan({strongHook: true, loopEnding: true, targetSeconds: 35, learnFromAnalytics: true}, {arc: {parts: 2, part: 1, continues: false}, insights: 'Openings that kept viewers: "x".', language: 'Hindi'});
   const d = profileDirectives({retention: plan});
-  for (const re of [/bold, specific statement/, /about 35 seconds/, /loops smoothly/, /भाग 1 of 2/, /cliffhanger/, /kept viewers/, /"mood"/]) assert.match(d, re);
+  for (const re of [/bold, specific statement/, /at most 35 seconds/, /loops smoothly/, /भाग 1 of 2/, /cliffhanger/, /kept viewers/, /"mood"/]) assert.match(d, re);
   assert.doesNotMatch(profileDirectives({retention: retentionPlan({strongHook: false, loopEnding: false, learnFromAnalytics: false}, {insights: 'x'})}), /bold|loops|What worked/);
   assert.equal(profileDirectives({}), '');
   assert.equal(storyMood({mood: 'Suspense'}), 'suspense'); assert.equal(storyMood({mood: 'weird'}), 'calm');

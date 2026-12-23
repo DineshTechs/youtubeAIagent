@@ -14,6 +14,14 @@ export async function status(req,res,next){try{
   const runs=await AutopilotRun.find({seriesId:s._id}).sort({slotAt:-1}).limit(20).lean();
   res.json({settings,nextSlots:nextSlots(settings),youtube:{ready:yt.configured&&yt.connected&&yt.publishEnabled,problems:yt.problems},telegram:{on:Boolean(s.telegram?.enabled&&s.telegram?.chats?.length)},runs:runs.map(r=>({...r,log:(r.log||[]).slice(-8)}))});
 }catch(e){next(e);}}
+// Turn Autopilot on or off for one profile (changes only that setting; used by the Telegram mini app).
+export async function setEnabled(req,res,next){try{
+  const s=await load(req.params.seriesId);if(!s)return res.status(404).json({error:'Channel profile not found.'});
+  if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'enabled must be true or false.'});
+  await Series.updateOne({_id:s._id},{$set:{'autopilot.enabled':req.body.enabled}});
+  const settings=normalizeAutopilot({...(s.autopilot||{}),enabled:req.body.enabled},{timezone:s.uploadSettings?.timezone});
+  res.json({ok:true,enabled:settings.enabled,nextSlots:nextSlots(settings)});
+}catch(e){next(e);}}
 // Make one automatic video now (uploads as soon as it is ready and passes the checks).
 export async function runNow(req,res,next){try{
   const s=await load(req.params.seriesId);if(!s)return res.status(404).json({error:'Channel profile not found.'});

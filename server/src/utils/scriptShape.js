@@ -1,14 +1,26 @@
 // A quick, rule-based look at a written script before anything is made from it.
 // Catches what the AI quality check let through: a scene that is only a heading
-// ("मुसीबत में दोस्त"), far too few words for the video length, or the same sentence twice.
+// ("मुसीबत में दोस्त"), too few words to explain anything, far more than the time limit
+// allows, or the same sentence twice.
 const WORDS_PER_SECOND = {hindi: 2.3, english: 2.5};
 const words = t => String(t || '').trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w));
 const sentenceKey = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
-// Spoken words a script needs for a given length (used by the prompt and by the check below).
+// Spoken words that fit in a given number of seconds.
 export function expectedWords(targetSeconds = 45, language = 'English') {
   const rate = /hindi|हिन्दी|हिंदी/i.test(String(language)) ? WORDS_PER_SECOND.hindi : WORDS_PER_SECOND.english;
   return Math.round(Number(targetSeconds || 45) * rate);
+}
+
+// The profile's video length is a MAXIMUM, not a target (23 Dec 2026): a script is as long
+// as the idea needs. Only clearly too short (cannot explain anything: under ~30 s, or half
+// the limit for short limits) or clearly too long (over the limit by 15%) is sent back.
+// The app never shortens narration itself.
+export function lengthLimits(maxSeconds = 45, language = 'English') {
+  const max = Number(maxSeconds || 45);
+  const maxWords = expectedWords(max, language);
+  const minWords = expectedWords(Math.min(30, max * 0.5), language);
+  return {maxSeconds: max, maxWords, minWords, overWords: Math.round(maxWords * 1.15), junkWords: Math.round(minWords * 0.5)};
 }
 
 export function scriptShape(story, {targetSeconds = 45, language = 'English'} = {}) {
@@ -17,8 +29,10 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
   if (!scenes.length) return {ok: false, words: 0, problems: ['no scenes']};
   const counts = scenes.map(s => words(s?.narration).length);
   const total = counts.reduce((a, b) => a + b, 0);
-  const expected = expectedWords(targetSeconds, language);
-  if (total < expected * 0.7) problems.push(`only ${total} spoken words for a ${targetSeconds}-second video (about ${expected} needed)`);
+  const limits = lengthLimits(targetSeconds, language);
+  const expected = limits.maxWords;
+  if (total < limits.minWords) problems.push(`only ${total} spoken words, too few to explain the idea (at least about ${limits.minWords})`);
+  if (total > limits.overWords) problems.push(`${total} spoken words is longer than the ${limits.maxSeconds}-second limit allows (about ${limits.maxWords} at most)`);
   counts.forEach((n, i) => { if (n < 5 && i < scenes.length - 1) problems.push(`scene ${i + 1} has only ${n} word${n === 1 ? '' : 's'} (“${String(scenes[i]?.narration || '').trim().slice(0, 40)}”)`); });
   const seen = new Map();
   scenes.forEach((s, i) => {
@@ -34,17 +48,18 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
 
 // Junk gate, run after the one rewrite and before any pictures or narration are made.
 // Stops only scripts that are clearly unusable, so a short but sensible script still goes on:
-// under 40% of the words the length needs, or one phrase said 3+ times where those
+// about half of the "too short to explain" minimum, or one phrase said 3+ times where those
 // repeats are over 10% of all the words (8 Dec 2026: "विद्या हार गया" four times in
 // 71 words = 17%; a 189-word script saying "अपनी शक्ति और" four times = 6% goes on).
 const norm = w => String(w).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 export function scriptJunk(story, {targetSeconds = 45, language = 'English'} = {}) {
   const scenes = Array.isArray(story?.scenes) ? story.scenes : [];
   const all = scenes.flatMap(s => words(s?.narration)).map(norm).filter(Boolean);
-  const expected = expectedWords(targetSeconds, language);
+  const limits = lengthLimits(targetSeconds, language);
+  const expected = limits.maxWords;
   const reasons = [];
   if (!scenes.length) reasons.push('the script has no scenes');
-  else if (all.length < expected * 0.4) reasons.push(`only ${all.length} spoken words for a ${targetSeconds}-second video (about ${expected} needed)`);
+  else if (all.length < limits.junkWords) reasons.push(`only ${all.length} spoken words, far too few to explain anything`);
   const counts = new Map();
   for (let i = 0; i + 2 < all.length; i++) {
     const three = all.slice(i, i + 3);

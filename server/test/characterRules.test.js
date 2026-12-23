@@ -54,12 +54,15 @@ test('a sign-off already in the script is not added again (the "यही है
   const shape = scriptShape(story, {targetSeconds: 45, language: 'Hindi'});
   assert.equal(shape.ok, false);
   assert.ok(shape.problems.some(p => p.includes('scene 1 has only 3 words')), shape.problems.join(' | '));
-  assert.ok(shape.problems.some(p => p.includes('spoken words')));
+  // 61 words is under the 45 s limit but enough to explain an idea: length is a maximum, not a target.
+  assert.ok(!shape.problems.some(p => p.includes('spoken words')), shape.problems.join(' | '));
   assert.equal(ensureClosingLine(story, [chanakya]).added, false, 'already said in scene 4');
   applyOpeningHook(story, 'Hindi');
   assert.equal(story.scenes[0].narration, 'मुसीबत में दोस्त की परीक्षा होती है');
   assert.match(profileDirectives({characters: [chanakya]}), /Do not write the sign-off/);
   assert.match(profileDirectives({scriptFeedback: ['scene 1 has only 3 words']}), /previous draft .* rejected because: scene 1 has only 3 words/);
   const good = {scenes: Array.from({length: 5}, (_, i) => ({narration: `यह दृश्य ${i + 1} है जिसमें चाणक्य एक लंबी और साफ़ बात कहते हैं ताकि सुनने वाला पूरी सीख समझ सके और उसे याद रखे।`}))};
-  assert.equal(scriptShape(good, {targetSeconds: 45, language: 'Hindi'}).ok, true);
+  // 120 words (~52 s): fine for a 60 s maximum; for a 45 s maximum it is over the limit (rewritten once, never cut).
+  assert.equal(scriptShape(good, {targetSeconds: 60, language: 'Hindi'}).ok, true);
+  assert.match(scriptShape(good, {targetSeconds: 45, language: 'Hindi'}).problems.join(' '), /longer than the 45-second limit/);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scriptJunk, scriptShape} from '../src/utils/scriptShape.js';
+import {scriptJunk, scriptShape, lengthLimits} from '../src/utils/scriptShape.js';
 
 const story = narrations => ({scenes: narrations.map((narration, i) => ({sceneNumber: i + 1, narration}))});
 
@@ -13,7 +13,6 @@ test('the 8 Dec 2026 junk script is stopped before pictures are made', () => {
     'राज को रक्षो विद्या हार गया, को वह हार गया विद्या हार गया राज को रक्षो।'
   ]), {targetSeconds: 90, language: 'Hindi'});
   assert.equal(r.junk, true);
-  assert.match(r.reasons.join(' '), /only \d+ spoken words/);
   assert.match(r.reasons.join(' '), /विद्या हार गया.*repeated 4 times/);
 });
 
@@ -55,4 +54,30 @@ test('a normal-length script with a repeated line is not junk (8 Dec 2026, 8:45 
   ]), {targetSeconds: 90, language: 'Hindi'});
   assert.ok(r.words > 120, String(r.words));
   assert.equal(r.junk, false, r.reasons.join('; '));
+});
+
+// 23 Dec 2026: the profile's length is a maximum, not a target.
+let wordSeq = 0;
+const hindiWords = n => Array.from({length: n}, () => `शब्द${wordSeq++}`).join(' ');
+test('the video length is an upper limit: a complete shorter script needs no rewrite', () => {
+  const lim = lengthLimits(90, 'Hindi');
+  assert.deepEqual([lim.maxWords, lim.minWords, lim.overWords, lim.junkWords], [207, 69, 238, 35]);
+  const shorter = scriptShape(story([hindiWords(20), hindiWords(30), hindiWords(30), hindiWords(30)]), {targetSeconds: 90, language: 'Hindi'});
+  assert.equal(shorter.ok, true, shorter.problems.join(' | '));   // 110 words, about 48 s: fine
+});
+
+test('only a script too short to explain, or clearly over the limit, is sent back', () => {
+  const tiny = scriptShape(story([hindiWords(10), hindiWords(20), hindiWords(20)]), {targetSeconds: 90, language: 'Hindi'});
+  assert.match(tiny.problems.join(' '), /only 50 spoken words, too few to explain the idea \(at least about 69\)/);
+  const long = scriptShape(story([hindiWords(60), hindiWords(60), hindiWords(60), hindiWords(70)]), {targetSeconds: 90, language: 'Hindi'});
+  assert.match(long.problems.join(' '), /250 spoken words is longer than the 90-second limit allows \(about 207 at most\)/);
+  const justOver = scriptShape(story([hindiWords(55), hindiWords(55), hindiWords(55), hindiWords(55)]), {targetSeconds: 90, language: 'Hindi'});
+  assert.equal(justOver.ok, true, 'a little over (220 of 207) is tolerated, never cut');
+});
+
+test('a short limit asks for at least half of it', () => {
+  const lim = lengthLimits(30, 'English');
+  assert.equal(lim.minWords, 38);   // 15 s of 2.5 words/s
+  assert.equal(scriptJunk(story([hindiWords(15)]), {targetSeconds: 90, language: 'Hindi'}).junk, true);
+  assert.match(scriptJunk(story([hindiWords(15)]), {targetSeconds: 90, language: 'Hindi'}).reasons[0], /far too few to explain anything/);
 });
