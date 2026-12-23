@@ -25,6 +25,13 @@ export const editMessage=(token,chatId,messageId,text,f,extra={})=>call(token,'e
 export const setCommands=(token,commands,f)=>call(token,'setMyCommands',{commands},f);
 // The button next to the message box that opens the mini app (default for all private chats).
 export const setMenuButton=(token,url,text='Open app',f)=>call(token,'setChatMenuButton',{menu_button:{type:'web_app',text,web_app:{url}}},f);
+// The bot's own profile picture (Bot API setMyProfilePhoto): a static .JPG, uploaded as a new file.
+export async function setProfilePhoto(token,filePath,f){
+  const form=new FormData();
+  form.append('photo',JSON.stringify({type:'static',photo:'attach://bot_photo'}));
+  form.append('bot_photo',new Blob([await fs.readFile(filePath)],{type:'image/jpeg'}),path.basename(filePath));
+  return call(token,'setMyProfilePhoto',form,f);
+}
 export async function sendVideo(token,chatId,filePath,caption,f,extra={}){
   const bytes=await fs.readFile(filePath);
   if(bytes.length>MAX_VIDEO_BYTES)throw new TelegramError('Video is larger than Telegram\'s 50 MB bot limit.',413);

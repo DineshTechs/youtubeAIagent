@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { listSeries, createSeries, updateSeries, activateSeries, getSeriesContext, researchSeriesChannel, researchChannel, seedUniverse, deleteSeries } from "../controllers/seriesController.js";
 import { listCharacters, createCharacter, updateCharacter, deleteCharacter } from "../controllers/characterController.js";
+import { suggestRules } from "../controllers/contentRulesController.js";
 const router=Router();
 router.get("/", listSeries);
 router.post("/", createSeries);
+router.post("/suggest-rules", suggestRules);   // drafts Content rules from the niche; saves nothing
 router.get("/:id/context", getSeriesContext);
 router.put("/:id", updateSeries);
 router.post("/:id/activate", activateSeries);

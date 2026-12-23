@@ -677,12 +677,14 @@ function App(){
    let lastError;
    // 15 s timeout per attempt: prevents the UI from hanging silently when the
    // server is busy (video generation, FFmpeg) and slow to respond.
-   const TIMEOUT_MS=15000;
+   // options.timeoutMs lets one AI call wait longer (Write rules from niche).
+   const {timeoutMs,...fetchOptions}=options;
+   const TIMEOUT_MS=Number(timeoutMs)||15000;
    for(let attempt=0;attempt<=attempts;attempt++){
      const ctrl=new AbortController();
      const timer=setTimeout(()=>ctrl.abort(),TIMEOUT_MS);
      try{
-       const r=await fetch(`${API}${path}`,{cache:'no-store',signal:ctrl.signal,...options});
+       const r=await fetch(`${API}${path}`,{cache:'no-store',signal:ctrl.signal,...fetchOptions});
        clearTimeout(timer);
        const text=await r.text();
        let j={}; try{j=text?JSON.parse(text):{};}catch{j={error:/^\s*</.test(text)?([502,503,504,408].includes(r.status)?`The server took too long to answer (HTTP ${r.status} from the hosting). Try again in a minute.`:`The server answered with a web page instead of data (HTTP ${r.status}).`):(text||`HTTP ${r.status}`)};}
@@ -765,6 +767,20 @@ function App(){
    }catch(e){setResearchMsg(`Duplicate failed: ${e.message}`)}
  }
  async function activateSeries(id=selectedSeriesId){if(!id)return;try{const j=await apiJson(`/series/${id}/activate`,{method:'POST'});setResearchMsg(`"${j.name}" is now the default profile.`);setGenSeriesId(String(j._id));await loadSeries();}catch(e){setResearchMsg(e.message)}}
+ // Content rules → "Write rules from niche": the script AI drafts them; the form is filled, not saved.
+ const [rulesBusy,setRulesBusy]=useState(false);
+ async function writeRulesFromNiche(){
+   const f=seriesForm;
+   if(!f.niche.trim()){setResearchMsg('Type the niche in the Channel tab first.');return;}
+   if((f.rules.trim()||f.avoidTopics.trim()||f.callToAction.trim())&&!window.confirm('Replace the current Creator rules, Never mention and Call to action with new ones written for this niche? Nothing is saved until you press Save profile.'))return;
+   setRulesBusy(true);setResearchMsg(`Writing content rules for “${f.niche.trim()}”…`);
+   try{
+     const j=await apiJson('/series/suggest-rules',{...json('POST',{niche:f.niche,name:f.name,premise:f.premise,targetAge:f.targetAge,language:f.language,tone:f.tone,contentFormat:f.contentFormat}),timeoutMs:65000},0);
+     const addTopics=!f.topicIdeas.trim()&&(j.topicIdeas||[]).length>0;
+     setSeriesForm(x=>({...x,rules:(j.rules||[]).join('\n'),avoidTopics:(j.avoidTopics||[]).join('\n'),callToAction:j.callToAction||x.callToAction,topicIdeas:addTopics?j.topicIdeas.join('\n'):x.topicIdeas}));
+     setResearchMsg(`Content rules written for “${f.niche.trim()}”.${addTopics?` ${j.topicIdeas.length} topic ideas were added to the empty topic queue.`:''} Check them, change anything you like, then press Save profile.`);
+   }catch(e){setResearchMsg(e.message);}finally{setRulesBusy(false);}
+ }
  async function studyChannel(){if(!channelUrl.trim()){setResearchMsg('Enter a YouTube channel URL first.');return;}setResearchBusy(true);setResearchMsg('Studying channel: videos, audience signals, topics and content patterns…');try{const j=await apiJson('/series/research-channel',json('POST',{url:channelUrl.trim(),language:seriesForm.language||'English'}));setPendingResearch(j);setSeriesForm(f=>({...f,...Object.fromEntries(Object.entries(j.autofill||{}).filter(([k,v])=>k in DEFAULT_PROFILE_FORM&&typeof v!=='object')),...((j.research?.strategy?.topicIdeas||[]).length?{topicIdeas:joinList(j.research.strategy.topicIdeas)}:{})}));setResearchMsg('Channel studied. The profile fields were filled in — review them, then Save profile.');}catch(e){setResearchMsg(`Channel research failed: ${e.message}`)}finally{setResearchBusy(false)}}
  const filterRef=useRef('ALL'),profileFilterRef=useRef('ALL');
  function pickProfileFilter(id){setProfileFilter(id);profileFilterRef.current=id;refresh(filterRef.current,id);}
@@ -1005,7 +1021,9 @@ function App(){
          </div></div>
          </>}
          {profileSection==='content'&&<>
-         <div className="formSection"><h4>Content rules</h4><p className="muted small">Sent to the script AI with every video made with this profile.</p><div className="formGrid">
+         <div className="formSection"><h4>Content rules</h4><p className="muted small">Sent to the script AI with every video made with this profile.</p>
+         <p className="muted small"><button className="ghost" onClick={writeRulesFromNiche} disabled={rulesBusy||!seriesForm.niche.trim()} title={seriesForm.niche.trim()?'':'Type the niche in the Channel tab first'}>{rulesBusy?'Writing rules…':'Write rules from niche'}</button> The AI writes the rules, the never-mention list and the call to action for “{seriesForm.niche.trim()||'your niche'}”, and fills the topic queue if it is empty. Nothing is saved until you press Save profile.</p>
+         <div className="formGrid">
            <Field label="Call to action" hint="Spoken at the end of each video. Leave blank to let the AI decide." wide><input value={seriesForm.callToAction} onChange={e=>setF('callToAction',e.target.value)} placeholder="e.g. Follow for a new story every day"/></Field>
            <Field label="Creator rules" hint="One rule per line."><textarea rows="3" value={seriesForm.rules} onChange={e=>setF('rules',e.target.value)} placeholder={'Always end with a moral\nNo slang'}/></Field>
            <Field label="Never mention" hint="Topics or words to avoid, one per line."><textarea rows="3" value={seriesForm.avoidTopics} onChange={e=>setF('avoidTopics',e.target.value)} placeholder={'politics\ngraphic violence'}/></Field>

@@ -11,6 +11,7 @@ import {chatsFromUpdates} from './telegramApi.js';
 import http from 'node:http';
 import {INTERNAL_TOKEN} from '../../security/httpSecurity.js';
 import {miniAppUrl} from './miniApp.js';
+import {ensureBotPhoto} from './botPhoto.js';
 
 const bots=new Map(); // token -> {profiles, controller, stop, seen:Map}
 const seenChatsByToken=new Map();
@@ -70,6 +71,8 @@ function startBot(token,profiles){
   // Menu button → the mini app. Telegram only opens https addresses, so it is skipped on a PC without one.
   const appUrl=miniAppUrl();
   if(appUrl)setMenuButton(token,appUrl).catch(e=>console.error(`Telegram: could not set the mini app button (${e.message}).`));
+  // Profile photo = the app icon (server/assets/telegram-bot-photo.jpg), once per bot and icon version.
+  ensureBotPhoto(token).then(r=>{if(r==='set')console.log('Telegram: bot profile photo set to the app icon.');}).catch(e=>console.error(`Telegram: could not set the bot profile photo (${e.message}).`));
   (async()=>{
     let offset=0,failures=0;
     while(!state.stopped){
