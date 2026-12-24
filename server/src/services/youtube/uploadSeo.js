@@ -37,7 +37,7 @@ export function seoInstruction({language='English',isShort=true}){
   return `You are a YouTube SEO specialist. Write upload metadata for the video in INPUT, grounded ONLY in its narration — never invent facts, numbers, names or claims, never use misleading clickbait.
 Write title and description in ${language}.${/hindi/i.test(language)?' Use Devanagari for Hindi text; tags may mix Hindi and common romanized (Hinglish) search terms people actually type.':''}
 Rules:
-- focusKeyword: the 2-4 word phrase a viewer would search to find this exact video.
+- focusKeyword: the 2-4 word phrase a viewer would search to find this exact video. If INPUT.searchPhrase is not empty, it is the exact muhavra / saying / term this video explains: use it word for word as the focusKeyword (any length) and start the title with it.
 - title: put the focus keyword (or its natural form) in the first 40 characters; ${isShort?'40-65':'50-70'} characters; specific and curiosity-driven; no ALL CAPS words, no emoji spam, no hashtags in the title.
 - description: line 1 (max 150 characters) restates the hook and contains the focus keyword; then 2-4 short lines summarising what the viewer learns/feels, using 2-3 related keywords naturally; then one line inviting viewers to subscribe for more from this channel. No links, no hashtags in the body, no keyword lists.
 - tags: 10-15 tags, most specific first, mixing the focus keyword, close variants, the topic, the channel niche and 1-2 broad tags. No hashtags, no '#', no duplicates.
@@ -48,7 +48,7 @@ Return JSON only: {"focusKeyword":"","title":"","description":"","tags":[],"hash
 export function seoInput({story={},series={},profile={},settings={}}){
   const narration=(story.scenes||[]).map(s=>s.narration).filter(Boolean).join(' ').slice(0,4000);
   return {channel:series?.name||'',niche:profile?.niche||series?.niche||'',audience:profile?.audience?.description||'',language:profile?.language||series?.language||'English',
-    channelKeywords:settings?.seoKeywords||[],currentTitle:story.title||'',topic:story.topic||'',hook:story.hook||'',narration};
+    channelKeywords:settings?.seoKeywords||[],currentTitle:story.title||'',searchPhrase:story.pipelineData?.searchPhrase||'',topic:story.topic||'',hook:story.hook||'',narration};
 }
 
 // Final pass over whatever will be uploaded. Never rewrites the user's wording;

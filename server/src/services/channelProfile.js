@@ -1,5 +1,6 @@
 import {characterDirectives} from '../utils/characterRules.js';
 import {retentionDirectives} from '../utils/retention.js';
+import {searchTitleDirective} from '../utils/searchTitle.js';
 const asText=(value,fallback='')=>String(value??'').trim()||fallback;
 export const HOOK_STYLES=['Curiosity','Question','Surprise','Emotional','Problem / Solution'];
 export const DEFAULT_DURATION_SEC=55;
@@ -77,5 +78,6 @@ export function profileDirectives(profile={}){
   if(ch)out.push(ch);
   const r=retentionDirectives(profile?.retention);
   if(r)out.push(r);
+  out.push(searchTitleDirective());
   return out.join(' ');
 }

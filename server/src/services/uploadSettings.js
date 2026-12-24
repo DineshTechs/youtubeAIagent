@@ -1,6 +1,7 @@
 // Per-profile YouTube upload settings. Stored on Series.uploadSettings and used
 // as the defaults for every upload of a video made with that profile.
 import {extractSeo} from './youtube/uploadSeo.js';
+import {ensurePhraseInTitle} from '../utils/searchTitle.js';
 export const YT_CATEGORIES=[
   ['1','Film & Animation'],['2','Autos & Vehicles'],['10','Music'],['15','Pets & Animals'],['17','Sports'],
   ['19','Travel & Events'],['20','Gaming'],['22','People & Blogs'],['23','Comedy'],['24','Entertainment'],
@@ -67,7 +68,9 @@ export function buildUploadMetadata({story={},video={},settings,profileName='',o
   const s=settings||normalizeUploadSettings({});
   const legacy=extractSeo(story?.youtubeOptimization?.seo)||{};
   const ai=seo||{};
-  const baseTitle=text(opts.title||ai.title||story?.title||video?.title||'Untitled video',100);
+  // A title you type in the Upload dialog is used as typed; otherwise the searched muhavra / phrase stays in it.
+  const autoTitle=text(ai.title||story?.title||video?.title||'Untitled video',100);
+  const baseTitle=opts.title?text(opts.title,100):text(ensurePhraseInTitle(autoTitle,story?.pipelineData?.searchPhrase,story?.channelProfile?.language||'').title,100);
   const templ=opts.title?'{title}':s.titleTemplate;
   const title=text(templ.replace(/\{title\}/g,baseTitle).replace(/\{channel\}/g,profileName||''),100)||baseTitle;
   let description=String(opts.description??'').trim();

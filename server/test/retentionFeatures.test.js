@@ -4,6 +4,7 @@ import os from 'node:os'; import path from 'node:path'; import fs from 'node:fs/
 import {startsWithOverusedOpener, scoreHook, nextPart, titleWithPart, nextPartCta, retentionPlan, retentionDirectives, storyMood} from '../src/utils/retention.js';
 import {chooseHook, contentWords} from '../src/utils/openingRetention.js';
 import {profileDirectives} from '../src/services/channelProfile.js';
+import {searchTitleDirective} from '../src/utils/searchTitle.js';
 import {timeWords, chunkWords, wordCaptionsAss} from '../src/utils/wordCaptions.js';
 import {buildInsights} from '../src/utils/insights.js';
 import {pickTrack, saveTrack, listTracks, safeTrackName, deleteTrack} from '../src/services/media/musicLibrary.js';
@@ -43,7 +44,7 @@ test('script instructions include hook, length, loop, part and stats rules', () 
   const d = profileDirectives({retention: plan});
   for (const re of [/bold, specific statement/, /at most 35 seconds/, /loops smoothly/, /भाग 1 of 2/, /cliffhanger/, /kept viewers/, /"mood"/]) assert.match(d, re);
   assert.doesNotMatch(profileDirectives({retention: retentionPlan({strongHook: false, loopEnding: false, learnFromAnalytics: false}, {insights: 'x'})}), /bold|loops|What worked/);
-  assert.equal(profileDirectives({}), '');
+  assert.equal(profileDirectives({}), searchTitleDirective(), 'an empty profile only gets the search-title rule (24 Dec 2026)');
   assert.equal(storyMood({mood: 'Suspense'}), 'suspense'); assert.equal(storyMood({mood: 'weird'}), 'calm');
   assert.equal(storyMood({mood: 'weird', title: 'चाणक्य नीति', scenes: [{narration: 'मेहनत और ज्ञान से सफलता मिलती है।'}]}), 'inspiring');
   assert.equal(storyMood({scenes: [{narration: 'मंदिर में भगवान शिव की पूजा हो रही थी।'}]}), 'devotional');

@@ -27,6 +27,7 @@ import {channelInsights} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
 import {providerKnowsGender} from '../utils/voiceGender.js';
 import {charactersForScene,ensureClosingLine} from '../utils/characterRules.js';
+import {cleanSearchPhrase,ensurePhraseInTitle} from '../utils/searchTitle.js';
 import {pickTrack} from '../services/media/musicLibrary.js';
 import {imageFingerprint,fingerprintDistance,NEAR_DUPLICATE_DISTANCE,variationPrompt} from '../utils/imageSimilarity.js';
 import {spawn} from 'node:child_process';
@@ -234,8 +235,12 @@ async function runJob(job){
       const closing=ensureClosingLine(storyData,channelProfile.characters);
       if(closing.added)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Closing line added: “${closing.line}”.`}}});
       // Remember the music mood and the story part on the story itself.
+      // A video about one muhavra / saying keeps that exact phrase in its title (people search it),
+      // also when the YouTube-skills step above picked a different title.
+      const searchPhrase=cleanSearchPhrase(storyData.searchPhrase);
+      if(searchPhrase){const st=ensurePhraseInTitle(storyData.title,searchPhrase,requestedLanguage);if(st.changed){storyData.title=st.title;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Title now starts with the searched phrase “${searchPhrase}”.`}}});}}
       if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
-      storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
+      storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(searchPhrase?{searchPhrase}:{}),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:openingHookResult.applied?(openingHookResult.inserted?`Opening hook inserted into spoken scene 1 narration (${requestedLanguage}).`:'Opening hook already present in scene 1 narration.'):`Opening hook not inserted: ${openingHookResult.reason}`,level:openingHookResult.applied?'info':'warning'}}});
       const qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
       await updateJob(jobId,22,'SCRIPT_QA',`Script QA ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}). YouTube Skills: ${youtubeOptimization.successCount}/${youtubeOptimization.totalSkills} completed, ${youtubeOptimization.skippedCount} skipped, ${youtubeOptimization.failedCount} failed.`);
