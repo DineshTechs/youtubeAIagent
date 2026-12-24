@@ -166,6 +166,10 @@ async function moveToFreeSlot(run,series,settings,now,why){
   if(!slot)return null;
   try{await note(run,{slotAt:slot},`${why} Moved to the next free time: ${slotLabel(slot,settings.timezone)}.`);}
   catch(e){if(e?.code===11000)return null;throw e;}
+  // Keep the time it left marked as used, so Autopilot does not start an extra video for it
+  // (24 Dec 2026: approved at 12:21, moved to 7:30 pm, and the empty 12:30 slot started a new video at 12:23).
+  await AutopilotRun.create({seriesId:series._id,slotAt:run.slotAt,status:'MOVED',log:[{message:`This time's video was moved to ${slotLabel(slot,settings.timezone)}. No extra video is made for this time.`}]})
+    .catch(e=>{if(e?.code!==11000)console.error('Autopilot: could not mark the old slot as used:',e.message);});
   return slot;
 }
 
