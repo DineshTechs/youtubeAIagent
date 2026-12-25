@@ -16,10 +16,11 @@ function isDailyQuotaExceeded(e){
 }
 function isTimeoutError(e){return e?.name==='GeminiTimeoutError'||Number(e?.code)===408||/timed out|timeout/i.test(String(e?.message||''));}
 function retryable(e){const s=statusCode(e);return !isDailyQuotaExceeded(e)&&(isTimeoutError(e)||s===408||s===409||s===429||s>=500);}
-function quotaErrorMessage(e,label){
+// model is passed in: this plain function has no `this` (it crashed with "reading 'model'" and hid the quota message; 26 Dec 2026).
+function quotaErrorMessage(e,label,model){
  const text=String(e?.message||e||'');
  const retry= text.match(/retry in ([^.]+?)(?:\.|$)/i)?.[1];
- return `Gemini ${label} cannot run because the Gemini Free Tier daily request quota for ${this.model} is exhausted${retry?` (retry suggested in ${retry})`:''}. Switch to another configured AI provider in Settings, or use Mock / Development for local testing.`;
+ return `Gemini ${label} cannot run because the Gemini Free Tier daily request quota for ${model||'the selected model'} is exhausted${retry?` (retry suggested in ${retry})`:''}. Switch to another configured AI provider in Settings, or use Mock / Development for local testing.`;
 }
 function delay(attempt){return Math.min(20000,2000*(2**attempt))+Math.floor(Math.random()*800);}
 function parseJson(text,label){if(!text)throw new Error(`Gemini ${label} returned an empty response.`);try{return JSON.parse(text)}catch{} const m=text.match(/```json\s*([\s\S]*?)```/i)||text.match(/\{[\s\S]*\}/);if(m){try{return JSON.parse(m[1]||m[0])}catch{}}throw new Error(`Gemini ${label} returned invalid JSON.`);}
@@ -62,7 +63,7 @@ export class GeminiProvider {
     return result;
    }catch(e){
     const timedOut=deadline.timedOut()||isTimeoutError(e);
-    if(isDailyQuotaExceeded(e)) throw new Error(quotaErrorMessage(e,label));
+    if(isDailyQuotaExceeded(e)) throw new Error(quotaErrorMessage(e,label,this.model));
     if(timedOut) timeoutAttemptCount++;
     // A timeout gets one fresh attempt only. This prevents long, overlapping retry storms.
     const canRetryTimeout=timedOut&&timeoutAttemptCount<2;

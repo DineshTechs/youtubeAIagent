@@ -136,3 +136,16 @@ test('a hook about something else in scene 2 is still added', () => {
   assert.equal(result.inserted,true);
   assert.match(story.scenes[0].narration,/^क्रोध ने एक राजकुमार का सब कुछ छीन लिया\. एक दिन/);
 });
+
+// 26 Dec 2026: the hook and scene 1's first sentence shared 3 of 6 key words each; the hook was added anyway.
+test('a hook already said in other words (half of both sentences) is not added again', async () => {
+  const {restatesHook} = await import('../src/utils/openingRetention.js');
+  const hook = 'अपमान का असली बदला शोर नहीं, सफलता से मिलता है।';
+  assert.equal(restatesHook(hook, 'अपमान का बदला सिर्फ शोर मचाना नहीं होता।'), true);
+  assert.equal(restatesHook(hook, 'राजा ने भरी सभा में चाणक्य का अपमान किया और सबको चौंका दिया।'), false, 'one shared word is not a restatement');
+  assert.equal(restatesHook(hook, 'अपमान सहकर चुप रहने वाले लोग आखिर में सबसे बड़ी सफलता पाते हैं और दुनिया उन्हें याद करती है।'), false, 'two shared words in a long sentence are not a restatement');
+  const story = {hook, script: 'अपमान का बदला सिर्फ शोर मचाना नहीं होता। हिंदी का मुहावरा है...', scenes: [{narration: 'अपमान का बदला सिर्फ शोर मचाना नहीं होता।'}, {narration: 'हिंदी का मुहावरा है, ईंट का जवाब पत्थर से देना।'}]};
+  const r = applyOpeningHook(story, 'Hindi');
+  assert.equal(r.reworded, true);
+  assert.equal(story.scenes[0].narration, 'अपमान का बदला सिर्फ शोर मचाना नहीं होता।', 'scene 1 is not given the hook a second time');
+});

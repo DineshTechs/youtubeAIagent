@@ -135,12 +135,15 @@ export const MIN_HOOK_WORDS=6;
 // Same word, allowing Hindi/English endings (अपमान / अपमानित, betray / betrayed).
 const sameWord=(a,b)=>a===b||(Math.min(a.length,b.length)>=3&&(a.startsWith(b)||b.startsWith(a)));
 // True when a sentence says the hook again in other words: at least 3 of the hook's
-// content words, and at least 60% of them, appear in that one sentence.
+// content words appear in that one sentence, and they are at least 60% of the hook's
+// content words, or at least half of both the hook's and the sentence's (26 Dec 2026:
+// "अपमान का असली बदला शोर नहीं, सफलता से मिलता है" + "अपमान का बदला सिर्फ शोर मचाना नहीं होता"
+// shared 3 of 6 words each, was missed, and scene 1 said the same thing twice).
 export function restatesHook(hook,sentence){
   const h=[...contentWords(hook)],s=[...contentWords(sentence)];
-  if(h.length<3)return false;
+  if(h.length<3||!s.length)return false;
   const shared=h.filter(w=>s.some(x=>sameWord(w,x))).length;
-  return shared>=3&&shared/h.length>=0.6;
+  return shared>=3&&(shared/h.length>=0.6||(shared/h.length>=0.5&&shared/s.length>=0.5));
 }
 // The opening viewers hear first: every sentence of scene 1 plus the first of scene 2.
 function hookAlreadySaid(hook,scenes=[]){
