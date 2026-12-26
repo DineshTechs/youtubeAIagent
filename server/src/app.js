@@ -1,6 +1,8 @@
 import siteRoutes from './routes/siteRoutes.js';
 import miniAppRoutes from './routes/miniAppRoutes.js';
 import aiTestRoutes from './routes/aiTestRoutes.js';
+import usageRoutes from './routes/usageRoutes.js';
+import {startUsageLog} from './services/ai/usageLog.js';
 import {createSecurity} from './security/httpSecurity.js'; import {loadKey} from './services/secretBox.js'; import {existsSync,statSync} from 'node:fs'; import {fileURLToPath} from 'node:url';
 import {STARTED_AT,codeChangedSinceStart} from './utils/codeFreshness.js';
 import express from 'express'; import pinoHttp from 'pino-http'; import path from 'node:path';
@@ -16,7 +18,7 @@ app.use('/api/tg',miniAppRoutes);
 app.use(security.protect);
 // Without a login, /api/health only says the server is up (no details for strangers).
 app.get('/api/health',(req,res)=>res.json(security.authenticated(req)?{ok:true,service:'youtube-ai-agent',version:'1.5.0',mediaMock:env.mediaMock,openaiConfigured:Boolean(env.openaiKey),startedAt:new Date(STARTED_AT).toISOString(),restartNeeded:codeChangedSinceStart(path.resolve(process.cwd(),'src')),authRequired:security.config.required}:{ok:true,authRequired:security.config.required}));
-app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai-test',aiTestRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes); app.use('/api/analytics',analyticsRoutes);
+app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai-test',aiTestRoutes); app.use('/api/ai-usage',usageRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes); app.use('/api/analytics',analyticsRoutes);
 // The built dashboard (client/dist, made by `npm run build`) is served from the same address as the API.
 const clientDist=process.env.CLIENT_DIST?path.resolve(process.env.CLIENT_DIST):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/dist');
 // Public home page at /, dashboard at /app/ (needs `npm run build`; on your PC the dev dashboard is on :5173).
@@ -70,6 +72,7 @@ connectDb().then(()=>{
     console.log(`YouTube AI Agent API listening on ${env.port}`);
     try { const cleanup=await cleanupExpiredVideos(); console.log(`Video retention cleanup: ${cleanup.deleted||0} deleted, ${cleanup.candidates||0} candidates.`); } catch (e) { console.error('Initial video retention cleanup failed:', e.message); }
     setInterval(async()=>{ try { const cleanup=await cleanupExpiredVideos(); if(cleanup.deleted) console.log(`Video retention cleanup: ${cleanup.deleted} deleted.`); } catch(e) { console.error('Scheduled video retention cleanup failed:',e.message); } }, 60*60*1000).unref(); // hourly, so videos go close to their delete time
+    startUsageLog();
     startWorker();
     startTelegramBots();
     startAutopilot();

@@ -9,6 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createAiTestRunner, targetsFor} from '../src/services/aiTest/aiTestRunner.js';
 import {aiEvents, aiProgress} from '../src/services/ai/aiEvents.js';
+import {recordTokens} from '../src/services/ai/tokenUsage.js';
 
 const VOCAB = 'राम सीता गाँव शहर पैसा दोस्त नौकरी परिवार माँ पिता भाई बहन सपना मेहनत समय रिश्ता सच झूठ दर्द खुशी रास्ता दुकान घर बाज़ार'.split(' ');
 const hindi = (n, seed = 0) => Array.from({length: n}, (_, i) => `${VOCAB[(i * 7 + seed * 5) % VOCAB.length]}${(i + seed * 3) % 9}`).join(' ');
@@ -151,5 +152,17 @@ test('one test at a time; Stop ends it before the next AI; the test’s messages
   assert.ok(run.items.slice(1).every(i => i.status === 'skipped'), 'the other AIs are not tested after Stop');
   aiProgress('outside any test');
   assert.equal(seen.every(e => e.testId === first.id || !e.testId), true);
+  await fs.rm(dir, {recursive: true, force: true});
+});
+
+test('the tokens of each AI in a test are added up and shown', async () => {
+  const dir = await tmp();
+  const deps = fakeDeps(dir);
+  const base = deps.textProvider;
+  deps.textProvider = async id => { const p = await base(id); return {...p, generateStory: async a => { recordTokens({provider: id, model: 'm', label: `${id} story generation`, raw: {usage: {prompt_tokens: 1000, completion_tokens: 400}}}); return p.generateStory(a); }, qualityCheck: async a => { recordTokens({provider: id, label: `${id} quality check`, raw: {usage: {prompt_tokens: 300, completion_tokens: 50}}}); return p.qualityCheck(a); }}; };
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'each', skills: false})).id);
+  assert.deepEqual(run.items.map(i => [i.target.id, i.tokens.input, i.tokens.output, i.tokens.calls]), [['gemini', 1300, 450, 2], ['groq', 1300, 450, 2], ['sarvam', 1300, 450, 2]]);
+  assert.ok(run.items[0].log.some(l => /Tokens — gemini \(m\), Script: 1,000 in \/ 400 out/.test(l.message)));
   await fs.rm(dir, {recursive: true, force: true});
 });

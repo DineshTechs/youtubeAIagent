@@ -6,6 +6,7 @@ import ffmpegStatic from 'ffmpeg-static';
 import { env } from '../../config/env.js';
 import { getMediaSettings, mediaOverride, mediaChain } from '../ai/index.js';
 import { aiProgress } from '../ai/aiEvents.js';
+import { recordTokens } from '../ai/tokenUsage.js';
 import { getTtsCredentials } from '../ai/ttsKeys.js';
 import { FREE_TTS_PROVIDERS, synthesizeFree } from './freeTts.js';
 import { mcpSynthesize } from './mcpTts.js';
@@ -31,7 +32,9 @@ async function openaiCall(pathname, body) {
   const r = await fetch(`https://api.openai.com/v1/${pathname}`, { method: 'POST', headers: { Authorization: `Bearer ${env.openaiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`OpenAI ${pathname} failed (${r.status}): ${text.slice(0, 800)}`);
-  return JSON.parse(text);
+  const data = JSON.parse(text);
+  recordTokens({ provider: 'OpenAI', model: body?.model, label: `OpenAI ${pathname.includes('image') ? 'image' : pathname}`, raw: data });
+  return data;
 }
 
 function cloudflareModel(model) {
@@ -64,6 +67,7 @@ async function geminiImage(prompt, outFile, options = {}) {
   const text = await r.text();
   if (!r.ok) throw new Error(`Gemini image generation failed (${r.status}) [model=${model}]: ${text.slice(0, 1200)}`);
   let result; try { result = JSON.parse(text); } catch { throw new Error(`Gemini image generation returned invalid JSON [model=${model}].`); }
+  recordTokens({ provider: 'Gemini', model, label: 'Gemini image', raw: result });
   const parts = result?.candidates?.flatMap(c => c?.content?.parts || []) || [];
   const imagePart = parts.find(p => p?.inlineData?.data || p?.inline_data?.data);
   const b64 = imagePart?.inlineData?.data || imagePart?.inline_data?.data;
@@ -374,6 +378,7 @@ async function generateGeminiSpeech(text, outFile, language = 'English', profile
   let result;
   try { result = JSON.parse(responseText); }
   catch { throw new Error(`Gemini TTS returned invalid JSON [model=${model}]. Response begins: ${responseText.slice(0, 300)}`); }
+  recordTokens({ provider: 'Gemini', model, label: 'Gemini tts', raw: result });
 
   // The Interactions API REST response is a raw resource, not the SDK object.
   // The SDK convenience property `interaction.output_audio` is not guaranteed

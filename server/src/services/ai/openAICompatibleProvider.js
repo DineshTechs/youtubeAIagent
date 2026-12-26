@@ -1,6 +1,10 @@
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress} from './aiEvents.js';
+import {recordTokens} from './tokenUsage.js';
+// Which AI a base URL belongs to, for the token usage log.
+const HOST_NAMES = [[/groq\.com/i, 'Groq'], [/mistral\.ai/i, 'Mistral'], [/nvidia\.com/i, 'NVIDIA'], [/cloudflare\.com/i, 'Cloudflare Workers AI'], [/openrouter\.ai/i, 'OpenRouter'], [/sarvam\.ai/i, 'Sarvam AI'], [/cerebras\.ai/i, 'Cerebras'], [/sambanova\.ai/i, 'SambaNova'], [/github\.ai|azure\.com/i, 'GitHub Models'], [/cohere\.(ai|com)/i, 'Cohere'], [/deepseek\.com/i, 'DeepSeek'], [/localhost|127\.0\.0\.1/i, 'Ollama']];
+export const providerNameFor = (baseUrl = '') => HOST_NAMES.find(([re]) => re.test(baseUrl))?.[1] || 'AI';
 import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
 import { env } from '../../config/env.js';
 
@@ -103,6 +107,7 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
   }
   let data;
   try { data = JSON.parse(text); } catch { throw new Error(`${label} returned an invalid API response.`); }
+  recordTokens({provider: providerNameFor(baseUrl), model, label, raw: data});
   const content = data?.choices?.[0]?.message?.content || '';
   return { data, content };
 }
@@ -249,6 +254,7 @@ async function requestImageJson({baseUrl, apiKey, model, label, text, jpeg, fetc
   const body = await r.text();
   if (!r.ok) throw new Error(`${label} failed (${r.status}) with model ${model}: ${body.slice(0, 200)}`);
   let data; try { data = JSON.parse(body); } catch { throw new Error(`${label} returned an unreadable answer.`); }
+  recordTokens({provider: providerNameFor(baseUrl), model, label, raw: data});
   return parseJson(data?.choices?.[0]?.message?.content || '', label);
 }
 

@@ -525,3 +525,11 @@ input[type=color]{width:46px;height:38px;padding:2px;flex:0 0 auto;cursor:pointe
 .aiTestRecent{width:auto;min-width:220px}
 @media (max-width:720px){.aiTestFacts{grid-template-columns:1fr}}
 .aiTestPictures figcaption .pill{justify-self:start}
+
+/* AI token usage (26 Dec 2026) */
+.aiUsage .cardHead select{width:auto;min-width:160px}
+.aiUsageTotals{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:6px}
+.aiUsageTotals .stat:hover{background:var(--surface);border-color:var(--border)}
+.aiUsageTable .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.aiTestTokens{display:block;margin-top:2px}
+@media (max-width:720px){.aiUsageTotals{grid-template-columns:repeat(2,minmax(0,1fr))}}

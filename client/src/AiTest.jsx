@@ -152,7 +152,7 @@ export default function AiTest({api, apiBase, profiles = [], defaultProfileId = 
       <div className="row spread"><h3>{KINDS.find(k => k[0] === run.kind)?.[1]} test{run.profile ? ` · ${run.profile.name}` : ''}</h3><Pill status={run.status}/></div>
       {run.error ? <p className="videoError">{run.error}</p> : null}
       {run.items.map(item => <article key={item.key} className="card aiTestItem">
-        <div className="cardHead"><div><h4>{item.target.name}</h4>{item.ms ? <small className="muted">{secs(item.ms)}</small> : null}</div><Pill status={item.status}/></div>
+        <div className="cardHead"><div><h4>{item.target.name}</h4>{item.ms ? <small className="muted">{secs(item.ms)}</small> : null}{item.tokens?.calls ? <small className="muted aiTestTokens">Tokens: {Number(item.tokens.input).toLocaleString('en-IN')} in / {Number(item.tokens.output).toLocaleString('en-IN')} out{item.tokens.thinking ? ` (+${Number(item.tokens.thinking).toLocaleString('en-IN')} thinking)` : ''} · {item.tokens.calls} AI call{item.tokens.calls > 1 ? 's' : ''}</small> : null}</div><Pill status={item.status}/></div>
         {item.status === 'waiting' ? <p className="muted small">Waits for the AI before it.</p> : <Stages stages={item.stages}/>}
         {item.error ? <p className="videoError">{item.error}</p> : null}
         {item.output && run.kind === 'script' ? <ScriptResult out={item.output}/> : null}

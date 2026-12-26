@@ -9,7 +9,8 @@ import Story from '../models/Story.js';
 import Video from '../models/Video.js';
 import GenerationJob from '../models/GenerationJob.js';
 import {getActiveProvider, getAISettings, getMediaSettings, mediaChain, mediaOverride} from '../services/ai/index.js';
-import {aiEvents,stopScope} from '../services/ai/aiEvents.js';
+import {aiEvents,stopScope,usageJobScope} from '../services/ai/aiEvents.js';
+import {tokenLine,fmtTokens} from '../services/ai/tokenUsage.js';
 import {env} from '../config/env.js';
 import {generateImage,generateSpeech,currentSpeechVoice,lastImageProvider} from '../services/media/openaiMedia.js';
 import {speechSignature,readNarrationNote,writeNarrationNote,canReuseNarration,reuseProblem} from '../services/media/narrationReuse.js';
@@ -115,7 +116,8 @@ async function jobStopped(jobId){
   const current=await GenerationJob.findById(jobId).select('status cancelRequested').lean();
   return current?.status==='CANCELLED'||Boolean(current?.cancelRequested);
 }
-function processJob(job){return stopScope.run(()=>jobStopped(job._id),()=>runJob(job));}
+// usageJobScope: every AI call made for this job is counted for it (token usage per video).
+function processJob(job){return stopScope.run(()=>jobStopped(job._id),()=>usageJobScope.run(String(job._id),()=>runJob(job)));}
 
 async function runJob(job){
   busy=true;
@@ -125,6 +127,9 @@ async function runJob(job){
   // Messages from a Test tab run (they carry a testId) are not part of this job.
   const onAiProgress=e=>{if(e?.testId)return;GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
   aiEvents.on('progress',onAiProgress);
+  // Each AI call's tokens: a log line, and added to the job's total (26 Dec 2026).
+  const onAiUsage=e=>{if(e?.testId||String(e?.jobId||'')!==String(jobId))return;GenerationJob.findByIdAndUpdate(jobId,{$inc:{'tokenUsage.input':e.input||0,'tokenUsage.output':e.output||0,'tokenUsage.thinking':e.thinking||0,'tokenUsage.calls':1},$push:{logs:{at:new Date(),level:'info',message:tokenLine(e)}}}).catch(()=>{});};
+  aiEvents.on('usage',onAiUsage);
   const attempt=Number(job.retryCount||0);
   let video=null;
   try{
@@ -829,7 +834,10 @@ async function runJob(job){
       await GenerationJob.findByIdAndUpdate(jobId,{$set:{status:'FAILED',error:e.message,failedAt:new Date(),lastHeartbeatAt:new Date()},$push:{logs:{at:new Date(),message:e.message,level:'error'}}});
       if(video?._id) await setVideoStatus(video._id,'FAILED',e.message,'set',attempt);
     }
-  }finally{aiEvents.off('progress',onAiProgress);busy=false;currentJobId=null;}
+  }finally{
+    aiEvents.off('progress',onAiProgress);aiEvents.off('usage',onAiUsage);busy=false;currentJobId=null;
+    GenerationJob.findById(jobId).select('tokenUsage').lean().then(j=>{const t=j?.tokenUsage;if(t?.calls)return GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`AI tokens for this video: ${fmtTokens(t.input)} in / ${fmtTokens(t.output)} out${t.thinking?` (+${fmtTokens(t.thinking)} thinking)`:''}, over ${t.calls} AI calls.`}}});}).catch(()=>{});
+  }
 }
 
 export function startWorker(){

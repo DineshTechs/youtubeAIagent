@@ -6,6 +6,8 @@ aiEvents.setMaxListeners(20);
 import {AsyncLocalStorage as ProgressStore} from 'node:async_hooks';
 // Test tab runs set a testId here, so their messages go to the test and not to a real job's log.
 export const progressScope = new ProgressStore();
+// The generation job an AI call belongs to (set by the worker), for token usage per video.
+export const usageJobScope = new ProgressStore();
 export function aiProgress(message, extra = {}) { const testId = progressScope.getStore(); aiEvents.emit('progress', {message: String(message || ''), at: new Date(), ...(testId ? {testId} : {}), ...extra}); }
 
 // Stop support: the worker runs each job inside stopScope with a function that says

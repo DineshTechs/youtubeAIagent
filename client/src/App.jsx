@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {redactDeep,redactText,safeFileStem} from './redact.js';
 import AiTest from './AiTest.jsx';
+import AiUsageCard from './AiUsageCard.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
 const DEV_UI=typeof window!=='undefined'&&/^517\d$/.test(window.location.port||'');
@@ -1174,6 +1175,7 @@ function App(){
    {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
    {tab==='analytics'&&<div className="stack">
      <ChannelStats apiJson={apiJson} seriesList={seriesList}/>
+     <AiUsageCard api={apiJson}/>
      <div className="statGrid wide">{statCard('Total videos','ALL')}{statCard('Active jobs','RUNNING')}{statCard('Awaiting approval','AWAITING_APPROVAL','accent')}{statCard('Published','PUBLISHED','good')}{statCard('Failed','FAILED','bad')}{statCard('Cancelled','CANCELLED')}</div>
      <div className="twoCol">
        <Card title="Videos by stage" eyebrow="PIPELINE">{(()=>{const rows=VIDEO_STATUSES.filter(s=>s!=='ALL').map(s=>[s,counts[s]||0]);const max=Math.max(1,...rows.map(r=>r[1]));return <div className="barList">{rows.map(([s,n])=><button key={s} className="barRow" onClick={()=>{setFilter(s);refresh(s);setTab('videos')}}><span>{label(s).toLowerCase()}</span><div><i style={{width:`${n/max*100}%`}}/></div><b>{n}</b></button>)}</div>;})()}</Card>

@@ -1,6 +1,7 @@
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress} from './aiEvents.js';
+import {recordTokens} from './tokenUsage.js';
 import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../../config/env.js';
@@ -59,6 +60,7 @@ export class GeminiProvider {
     // Gemini 3.x does not support candidateCount; only add a schema when one is real.
     if(responseSchema) config.responseSchema=responseSchema;
     const response=await this.ai.models.generateContent({model:this.model,contents:requestPrompt,config});
+    recordTokens({provider:'Gemini',model:this.model,label:`Gemini ${label}`,raw:response});
     const result=parseJson(response?.text||'',label);
     console.log(`[Gemini] ${label} completed in ${Math.round((Date.now()-started)/1000)}s.`);
     return result;
@@ -93,6 +95,7 @@ export class GeminiProvider {
   const deadline=createRequestDeadline(60000,'picture check');
   try{
    const response=await this.ai.models.generateContent({model:this.model,contents:[{role:'user',parts:[{text:`${instruction}\n\nSCENE:\n${brief}`},{inlineData:{mimeType:'image/jpeg',data:Buffer.from(jpeg).toString('base64')}}]}],config:{responseMimeType:'application/json',maxOutputTokens:300,temperature:0,thinkingConfig:{thinkingLevel:'low'},abortSignal:deadline.signal}});
+   recordTokens({provider:'Gemini',model:this.model,label:'Gemini picture check',raw:response});
    return parseJson(response?.text||'','picture check');
   }catch(e){
    if(isDailyQuotaExceeded(e)) throw new Error(quotaErrorMessage(e,'picture check',this.model));
