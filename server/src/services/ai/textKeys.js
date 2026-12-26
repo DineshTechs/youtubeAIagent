@@ -19,6 +19,8 @@ export const TEXT_CATALOG = {
   cohere:     {name: 'Cohere', free: true, envKey: 'COHERE_API_KEY', keyUrl: 'https://dashboard.cohere.com/api-keys', baseUrl: 'https://api.cohere.ai/compatibility/v1', model: 'command-a-plus-05-2026', note: 'Trial key: 1,000 calls a month, not for commercial use.'},
   // Sarvam AI (26 Dec 2026): built in India for Indian languages; OpenAI-compatible, accepts a Bearer key.
   sarvam:     {name: 'Sarvam AI', free: false, envKey: 'SARVAM_API_KEY', keyUrl: 'https://dashboard.sarvam.ai', baseUrl: 'https://api.sarvam.ai/v1', model: 'sarvam-105b', note: 'Made for Indian languages (natural Hindi). Free credits on sign-up, then pay per use: well under ₹1 per video.'},
+  // DeepSeek (26 Dec 2026): OpenAI-compatible; deepseek-flash is the cheap model, deepseek-v4-pro the stronger one.
+  deepseek:   {name: 'DeepSeek', free: false, envKey: 'DEEPSEEK_API_KEY', keyUrl: 'https://platform.deepseek.com/api_keys', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', note: 'Pay per use, very cheap: deepseek-flash about $0.30 in / $1.20 out per 1M tokens, half price outside peak hours. Prepaid balance, no monthly fee.'},
   ollama:     {name: 'Ollama (on this PC)', free: true, keyOptional: true, baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3.1:8b', customBaseUrl: true, note: 'Runs a model on your own computer: free and unlimited, but needs Ollama installed and a strong PC.'},
   openai:     {name: 'OpenAI', free: false, envKey: 'OPENAI_API_KEY', envField: 'openaiKey', keyUrl: 'https://platform.openai.com/api-keys', note: 'Paid.'}
 };

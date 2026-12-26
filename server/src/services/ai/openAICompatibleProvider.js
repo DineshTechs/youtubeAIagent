@@ -1,6 +1,6 @@
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
-import {aiProgress} from './aiEvents.js';
+import {aiProgress, untilStopped} from './aiEvents.js';
 import {recordTokens} from './tokenUsage.js';
 // Which AI a base URL belongs to, for the token usage log.
 const HOST_NAMES = [[/groq\.com/i, 'Groq'], [/mistral\.ai/i, 'Mistral'], [/nvidia\.com/i, 'NVIDIA'], [/cloudflare\.com/i, 'Cloudflare Workers AI'], [/openrouter\.ai/i, 'OpenRouter'], [/sarvam\.ai/i, 'Sarvam AI'], [/cerebras\.ai/i, 'Cerebras'], [/sambanova\.ai/i, 'SambaNova'], [/github\.ai|azure\.com/i, 'GitHub Models'], [/cohere\.(ai|com)/i, 'Cohere'], [/deepseek\.com/i, 'DeepSeek'], [/localhost|127\.0\.0\.1/i, 'Ollama']];
@@ -64,7 +64,9 @@ function isRateLimitError(error) {
   return /\b429\b|rate_limit_exceeded|rate limit reached|tokens per minute|TPM/i.test(String(error?.message || ''));
 }
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Tests replace the wait so they don't take minutes.
+export function _setSleep(fn) { sleep = fn; }
 
 // Sarvam (26 Dec 2026): sarvam-105b thinks by default and its thinking counts toward
 // max_tokens, so a script with a small cap was cut off after the title. Scripts get room
@@ -76,17 +78,26 @@ function outputCap(baseUrl, label, maxOutputTokens) {
   if (/sarvam\.ai/i.test(baseUrl)) max = Math.min(max, Number(process.env.SARVAM_MAX_TOKENS) || 4096);
   return max;
 }
-async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true, temperature = 0.2, maxOutputTokens = null, thinking }) {
+// Thinking settings for AIs whose thinking counts toward max_tokens: short thinking for
+// scripts, off for everything else and for a retry after a cut-off script (thinking = null).
+// DeepSeek (26 Dec 2026) thinks at "high" effort unless told otherwise.
+function thinkingFields(baseUrl, label, thinking) {
+  const on = thinking !== undefined ? thinking !== null : /story generation/i.test(label);
+  if (/sarvam\.ai/i.test(baseUrl)) return {reasoning_effort: on ? (thinking || 'low') : null};
+  if (/deepseek\.com/i.test(baseUrl)) return on ? {thinking: {type: 'enabled'}, reasoning_effort: thinking || 'low'} : {thinking: {type: 'disabled'}};
+  return {};
+}
+async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true, temperature = 0.2, maxOutputTokens = null, thinking, exactMaxTokens = null }) {
   const body = {
     model,
     messages: [
       { role: 'system', content: 'You are a reliable JSON API. Return exactly one valid JSON object. No markdown, no commentary.' },
       { role: 'user', content: prompt }
     ],
-    max_tokens: outputCap(baseUrl, label, maxOutputTokens),
-    temperature
+    max_tokens: exactMaxTokens || outputCap(baseUrl, label, maxOutputTokens),
+    temperature,
+    ...thinkingFields(baseUrl, label, thinking)
   };
-  if (/sarvam\.ai/i.test(baseUrl)) body.reasoning_effort = thinking !== undefined ? thinking : (/story generation/i.test(label) ? 'low' : null);
 
   // GPT-OSS on Groq supports JSON mode. Hidden reasoning keeps reasoning tokens
   // out of the visible JSON response and reduces malformed/empty JSON failures.
@@ -112,7 +123,9 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
       e.modelUnavailable = true; e.status = r.status;
       throw e;
     }
-    const e = new Error(`${label} request failed (${r.status}): ${text.slice(0, 1200)}`);
+    // The provider's own message (not the raw JSON), so short error summaries stay readable.
+    const said = (() => { try { const j = JSON.parse(text); const m = j.error?.message || j.message || j.detail || j.error; return typeof m === 'string' ? m : ''; } catch { return ''; } })();
+    const e = new Error(`${label} request failed (${r.status}): ${(said || text).slice(0, 1200)}`);
     e.status = r.status;
     throw e;
   }
@@ -142,17 +155,7 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
   // Never immediately fire the text fallback after a 429: that fallback is a
   // second token request and can make Groq TPM exhaustion worse. Respect the
   // provider's suggested delay and retry the same compact request once.
-  if (isRateLimitError(firstError)) {
-    const waitMs = retryAfterMsFromError(firstError, 6500);
-    aiProgress(`${label}: AI provider is busy (rate limit); trying again in ${Math.round(waitMs/1000)}s.`,{label,level:'warning'});
-    await sleep(waitMs);
-    try {
-      const retry = await callGroq({ baseUrl, apiKey, model, prompt, label: `${label} rate-limit retry`, jsonMode: true, temperature, maxOutputTokens });
-      return parseJson(retry.content, label);
-    } catch (retryError) {
-      throw new Error(`${label} rate-limited; retried after ${Math.ceil(waitMs / 1000)}s but Groq still rejected the request. ${retryError?.message || retryError}`);
-    }
-  }
+  if (isRateLimitError(firstError)) return rateLimitRetry({ baseUrl, apiKey, model, prompt, label, temperature, maxOutputTokens, firstError });
 
   // Groq can return HTTP 400 when its JSON validator cannot validate a model
   // generation. Retry once without JSON mode; the prompt still requires JSON,
@@ -180,6 +183,43 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
     throw new Error(`${label} failed after JSON-mode + text fallback. First: ${firstMsg} | Fallback: ${secondMsg}`);
   }
 }
+
+// Per-minute limit (Groq's free plan: 8,000 tokens a minute on gpt-oss-120b, 26 Dec 2026):
+// wait as long as the AI says (at least 3 s), then once more until the minute is over,
+// instead of failing. A request bigger than the whole per-minute limit gets a smaller
+// answer allowance. A daily limit is not waited out: the next AI is tried at once.
+export const RATE_LIMIT_WAITS = {firstMinMs: 3000, maxMs: 65000, secondMinMs: 30000};
+function minuteLimitNumbers(error) {
+  const m = String(error?.message || '').match(/Limit\s+(\d+),\s*Used\s+(\d+),\s*Requested\s+(\d+)/i);
+  return m ? {limit: Number(m[1]), used: Number(m[2]), requested: Number(m[3])} : null;
+}
+const isDailyLimit = error => /per day|\(TPD\)|\(RPD\)|daily/i.test(String(error?.message || ''));
+async function rateLimitRetry({ baseUrl, apiKey, model, prompt, label, temperature, maxOutputTokens, firstError, sleepImpl = sleep }) {
+  const who = providerNameFor(baseUrl);
+  if (isDailyLimit(firstError)) throw new Error(`${label}: ${who}'s daily limit is used up; trying the next AI. ${firstError.message}`);
+  let lastError = firstError, exactMaxTokens = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const n = minuteLimitNumbers(lastError);
+    if (n && n.requested > n.limit) {
+      const current = exactMaxTokens || outputCap(baseUrl, label, maxOutputTokens);
+      exactMaxTokens = Math.max(1200, current - (n.requested - n.limit) - 300);
+    }
+    const asked = retryAfterMsFromError(lastError, 6500);
+    const waitMs = Math.min(RATE_LIMIT_WAITS.maxMs, Math.max(attempt === 1 ? RATE_LIMIT_WAITS.firstMinMs : RATE_LIMIT_WAITS.secondMinMs, asked));
+    aiProgress(`${label}: ${who} is at its per-minute limit; waiting ${Math.round(waitMs / 1000)}s and trying again (${attempt} of 2).`, {label, level: 'warning'});
+    await untilStopped(sleepImpl(waitMs));
+    try {
+      const retry = await callGroq({ baseUrl, apiKey, model, prompt, label: `${label} rate-limit retry`, jsonMode: true, temperature, maxOutputTokens, exactMaxTokens });
+      return parseJson(retry.content, label);
+    } catch (retryError) {
+      if (!isRateLimitError(retryError)) throw retryError;
+      if (isDailyLimit(retryError)) throw new Error(`${label}: ${who}'s daily limit is used up; trying the next AI. ${retryError.message}`);
+      lastError = retryError;
+    }
+  }
+  throw new Error(`${label}: ${who} was still at its per-minute limit after waiting twice. ${lastError?.message || lastError}`);
+}
+export const _rateLimitRetry = rateLimitRetry;
 
 export class OpenAICompatibleProvider {
   constructor({ name, apiKey, baseUrl, model, textSettings = {} }) {
