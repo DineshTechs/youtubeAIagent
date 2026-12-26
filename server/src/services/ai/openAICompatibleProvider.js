@@ -66,16 +66,27 @@ function isRateLimitError(error) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true, temperature = 0.2, maxOutputTokens = null }) {
+// Sarvam (26 Dec 2026): sarvam-105b thinks by default and its thinking counts toward
+// max_tokens, so a script with a small cap was cut off after the title. Scripts get room
+// (up to the Starter plan's 4096, SARVAM_MAX_TOKENS to change) and short thinking; every
+// other Sarvam call, and a retry after a cut-off script, runs with thinking off (null).
+function outputCap(baseUrl, label, maxOutputTokens) {
+  let max = maxOutputTokens || tokenBudget(label);
+  if (/story generation/i.test(label)) max = Math.max(max, tokenBudget(label));
+  if (/sarvam\.ai/i.test(baseUrl)) max = Math.min(max, Number(process.env.SARVAM_MAX_TOKENS) || 4096);
+  return max;
+}
+async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true, temperature = 0.2, maxOutputTokens = null, thinking }) {
   const body = {
     model,
     messages: [
       { role: 'system', content: 'You are a reliable JSON API. Return exactly one valid JSON object. No markdown, no commentary.' },
       { role: 'user', content: prompt }
     ],
-    max_tokens: maxOutputTokens || tokenBudget(label),
+    max_tokens: outputCap(baseUrl, label, maxOutputTokens),
     temperature
   };
+  if (/sarvam\.ai/i.test(baseUrl)) body.reasoning_effort = thinking !== undefined ? thinking : (/story generation/i.test(label) ? 'low' : null);
 
   // GPT-OSS on Groq supports JSON mode. Hidden reasoning keeps reasoning tokens
   // out of the visible JSON response and reduces malformed/empty JSON failures.
@@ -109,7 +120,7 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
   try { data = JSON.parse(text); } catch { throw new Error(`${label} returned an invalid API response.`); }
   recordTokens({provider: providerNameFor(baseUrl), model, label, raw: data});
   const content = data?.choices?.[0]?.message?.content || '';
-  return { data, content };
+  return { data, content, cutOff: data?.choices?.[0]?.finish_reason === 'length', maxTokens: body.max_tokens };
 }
 
 async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature = 0.2, maxOutputTokens = null }) {
@@ -118,8 +129,13 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
   let firstError = null;
   try {
     const first = await callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode: true, temperature, maxOutputTokens });
-    return parseJson(first.content, label);
+    try { return parseJson(first.content, label); } catch (parseError) {
+      // Cut off at the output limit: the same request in text mode would be cut off too.
+      if (first.cutOff) { const e = new Error(`${label}: the answer was cut off at the output limit (${first.maxTokens} tokens, thinking included).`); e.cutOff = true; e.preview = String(first.content || '').slice(0, 200); throw e; }
+      throw parseError;
+    }
   } catch (error) {
+    if (error?.cutOff) throw error;
     firstError = error;
   }
 
@@ -180,15 +196,19 @@ export class OpenAICompatibleProvider {
     const visual=profile.visual||{},content=profile.content||{},narration=profile.narration||{},editorial=profile.editorial||{};
     const prompt=`Create one original YouTube ${format} for this channel.\nChannel: ${series.name}\nChannel premise: ${series.premise}\nNiche: ${profile.niche||series.niche||'General'}\nSub-niche: ${profile.subNiche||'Not specified'}\nTarget audience: ${audience}\nAudience knowledge level: ${profile.audience?.knowledgeLevel||'general'}\nLanguage: ${language}\nChannel content style: ${content.primaryFormat||'Explainer'}\nContent tone: ${content.tone||'Engaging and audience-appropriate'}\nStorytelling approach: ${content.storytellingApproach||'Clear and niche-appropriate'}\nPacing: ${content.pacing||'Dynamic but easy to follow'}\nVisual style: ${visual.style||series.visualStyle||'Cinematic, high-quality visuals'}\nAspect ratio: ${visual.aspectRatio||'9:16'}\nNarration style: ${narration.voiceStyle||'Natural, clear and engaging'}\nChannel strategy: ${JSON.stringify(series.contentStrategy||{})}\nChannel research summary: ${JSON.stringify(series.channelResearch?.strategy||{})}\nChannel profile: ${JSON.stringify(profile)}\nCreator rules: ${(series.rules||[]).join('; ')}\nCharacters or recurring hosts (use only when relevant to this channel):\n${characterText||'No recurring fictional characters required; use real-world subjects, presenters, objects, locations or demonstrations as appropriate.'}\nEpisode: ${episodeNumber}\nRecent generated videos (DO NOT repeat these topics/titles): ${JSON.stringify(recentStories)}\nTopic: ${topic||'choose a fresh topic that fits the channel niche and strategy'}\n\nRequirements: at most ${durationSec} seconds of narration (a limit, not a target: as long as the idea needs, never padded); ${sceneRule(durationSec)}; write title, hook, topic, narration and on-screen text in ${language}; use natural language for the target audience (${audience}); a ${hookStyle} hook: ${HOOK_RULE}; put that exact hook as the FIRST words of scene 1 narration; scene 1 should focus on the hook only, then move into context in scene 2; plan a meaningful visual/action beat by 5-7 seconds; match the channel's tone, format and visual identity; every visualPrompt must depict the exact subjects, action, setting and objects described by its narration; ${STORY_VISUAL_PROMPT_RULE} never make a generic or unrelated image; use concrete camera composition; do not force cartoon or child-friendly styling unless the channel profile explicitly requests it. Follow editorial safety mode: ${editorial.safetyMode||'standard'}. Keep factual claims appropriately qualified and do not invent sources, statistics or quotations. Follow these originality rules: ${(editorial.originalityRules||[]).join('; ')}. ${profileDirectives(profile)} Return ONLY JSON with title, searchPhrase, topic, hook, script, scenes. Each scene must contain sceneNumber, durationSec, visualPrompt, narration, onScreenText.`;
     const label=`${this.name} story generation`;
-    const first=storyFromAnswer(await requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens}));
+    let first;
+    try { first=storyFromAnswer(await requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens})); }
+    catch(e) { if(!e?.cutOff) throw e; first={ok:false,preview:e.preview}; }
     if(first.ok) return first.story;
     // Some models (Sarvam, 26 Dec 2026) answer JSON mode with an object that has no scenes:
     // ask once more in plain-text mode, and say what came back if that fails too.
-    aiProgress(`${this.name} answered without scenes; asking once more in text mode.`, {label});
-    const fb=await callGroq({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${label} text mode`,jsonMode:false,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens});
+    aiProgress(`${this.name} answered without scenes; asking once more in text mode${/sarvam/i.test(this.baseUrl)?', with thinking off':''}.`, {label});
+    const fb=await callGroq({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${label} text mode`,jsonMode:false,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens,thinking:null});
     let second; try { second=storyFromAnswer(parseJson(fb.content,label)); } catch(e) { second={ok:false,preview:String(fb.content||'').slice(0,200)}; }
     if(second.ok) return second.story;
-    throw new Error(`${label} returned a script with no scenes (answer began: ${(second.preview||first.preview||'(empty)').replace(/\s+/g,' ').slice(0,200)})`);
+    const began=(second.preview||first.preview||'(empty)').replace(/\s+/g,' ').slice(0,200);
+    if(fb.cutOff) throw new Error(`${label}: the answer was cut off at the output limit (${fb.maxTokens} tokens, thinking included) before the scenes (answer began: ${began})`);
+    throw new Error(`${label} returned a script with no scenes (answer began: ${began})`);
   }
 
   async qualityCheck({ story, series, channelProfile={} }) {
