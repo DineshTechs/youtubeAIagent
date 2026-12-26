@@ -8,7 +8,7 @@ const settingsWith = textKeys => ({secrets: {textKeys}});
 const saved = (provider, input) => { const {set} = textKeyUpdate(provider, input); const out = {}; for (const [k, v] of Object.entries(set)) out[k.split('.').pop()] = v; return out; };
 
 test('free script providers are listed with endpoints and default models', () => {
-  for (const id of ['openrouter', 'mistral', 'github', 'sambanova', 'nvidia', 'cloudflare', 'cohere', 'ollama']) {
+  for (const id of ['openrouter', 'mistral', 'github', 'sambanova', 'nvidia', 'cloudflare', 'cohere', 'sarvam', 'ollama']) {
     assert.ok(COMPATIBLE_PROVIDERS.includes(id), id);
     assert.match(TEXT_CATALOG[id].baseUrl, /^https?:\/\//);
     assert.ok(TEXT_CATALOG[id].model, id);
@@ -113,4 +113,18 @@ test('an account refusal (402) or a timeout is not retried in text mode', async 
     assert.deepEqual(await compatibleProvider({name: 'Groq', apiKey: 'gsk_123456789', baseUrl: 'https://api.groq.com/openai/v1', model: 'm'}).generateJson('Return JSON', {}, 'Groq x'), {ok: true});
     assert.equal(calls, 2);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('Sarvam AI: Hindi-first provider with its own key, used only when you add it', () => {
+  const c = TEXT_CATALOG.sarvam;
+  assert.equal(c.baseUrl, 'https://api.sarvam.ai/v1');
+  assert.equal(c.model, 'sarvam-105b');
+  assert.equal(c.free, false, 'paid after the sign-up credits: never joins the order by itself');
+  const s = settingsWith({sarvam: saved('sarvam', {key: 'sk_test_1234567890abcdef'})});
+  const cred = textCredentialsFrom(s).sarvam;
+  assert.equal(cred.key, 'sk_test_1234567890abcdef');
+  assert.equal(textConfigured('sarvam', cred), true);
+  const p = compatibleProvider({name: c.name, apiKey: cred.key, baseUrl: cred.baseUrl, model: c.model});
+  assert.equal(p.baseUrl, 'https://api.sarvam.ai/v1');
+  assert.equal(typeof p.checkImageMatch, 'undefined', 'no picture model: skipped by the picture check');
 });
