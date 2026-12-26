@@ -36,7 +36,8 @@ import {optimizeForGeneration} from '../services/youtubeSkills/index.js';
 import {inspectImageText} from '../services/media/imageTextQa.js';
 import {buildChannelProfile,channelProfileSummary} from '../services/channelProfile.js';
 import {traceSafe} from '../utils/traceSafe.js';
-import {buildVisualDirectorInstruction,normalizeVisualPlan,isCurrentVisualPlan} from '../utils/visualPlan.js';
+import {buildVisualDirectorInstruction,normalizeVisualPlan,isCurrentVisualPlan,castForScene} from '../utils/visualPlan.js';
+import {checkScenePicture,matchRetryPrompt} from '../utils/sceneMatch.js';
 import {recoverInterruptedJobs,HEARTBEAT_INTERVAL_MS} from './recovery.js';
 import {buildCleanImageRetryPrompt,promptLimitFor,promptStyleFor,buildSceneImagePrompt as buildSceneImagePromptPure} from '../utils/imagePrompt.js';
 
@@ -355,7 +356,7 @@ async function runJob(job){
     // FLUX (Cloudflare / Pollinations-flux) gets short descriptive prompts; see utils/imagePrompt.js.
     const imagePromptStyle=promptStyleFor(selectedImageProvider,selectedImageMeta?.model||mediaSettings.imageModel);
     function buildSceneImagePrompt(scene,index,visualPlan=null){
-      return buildSceneImagePromptPure({scene,index,visualPlan,characters:charactersForScene(characters,scene),channelProfile,series,visualDirector:aiMedia.visualDirector,promptStyle:imagePromptStyle});
+      return buildSceneImagePromptPure({scene,index,visualPlan,characters:charactersForScene(characters,scene),cast:castForScene(visualPlan,scene.sceneNumber||index+1),channelProfile,series,visualDirector:aiMedia.visualDirector,promptStyle:imagePromptStyle});
     }
     const validateImageAsset=async(file,mode,sceneNumber)=>{
       let st; try{st=await fs.stat(file);}catch{throw new Error(`Scene ${sceneNumber} image asset is missing: ${file}`);}
@@ -368,6 +369,9 @@ async function runJob(job){
       }
       return {sizeBytes:st.size,valid:true};
     };
+    // Picture check (does the picture show its scene?): turned off for the rest of this video
+    // when no AI that can look at pictures answers.
+    let pictureCheckOff=false;
     for(let i=0;i<story.scenes.length;i++){
       await assertNotCancelled(jobId,video._id,attempt);
       const scene=story.scenes[i];
@@ -531,8 +535,48 @@ async function runJob(job){
             if(String(ocrError?.message||'').includes('still contains unwanted text')||ocrError?.code==='IMAGE_PROVIDER_FAILED') throw ocrError;
             throw new Error(`Scene ${sceneNumber} image integrity check could not complete. The image was not approved. OCR error: ${ocrError.message}`);
           }
+          // Does the picture show this scene? If it clearly doesn't, make it once more with a
+          // correction and keep whichever picture fits better (26 Dec 2026).
+          let pictureMatch=null;
+          if(expectedMode==='real'&&!useMockImages&&aiMedia.visualDirector?.matchCheck!==false&&!pictureCheckOff){
+            const planScene=visualDirectorPlan?.scenes?.find(x=>Number(x.sceneNumber)===Number(sceneNumber))||null;
+            const castHere=castForScene(visualDirectorPlan,sceneNumber);
+            const logMatch=(level,message)=>GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:new Date(),level,message}}});
+            let checker=null;
+            try{
+              checker=await getActiveProvider();
+              pictureMatch=await checkScenePicture({file:p,scene,plan:planScene,cast:castHere,provider:checker,ffmpegPath:imageFfmpegPath});
+            }catch(e){
+              pictureCheckOff=true;
+              await logMatch('warning',`Picture check skipped for this video (${String(e.message).slice(0,300)}). Check the pictures during visual review.`);
+            }
+            if(pictureMatch&&!pictureMatch.ok){
+              await logMatch('warning',`Scene ${sceneNumber}: the picture does not show the scene well (${pictureMatch.score}/10; it shows: ${pictureMatch.shows||'?'}). Making it once more with a correction.`);
+              const firstCopy=`${p}.first.png`;
+              await fs.copyFile(p,firstCopy);
+              try{
+                const retryPrompt=matchRetryPrompt(usedPrompt,pictureMatch,{plan:planScene,maxChars:promptLimitFor(selectedImageProvider)||1850});
+                const again=await generateImage(retryPrompt,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+                if(again&&path.resolve(String(again))!==path.resolve(p))await fs.copyFile(String(again),p);
+                normalized=await normalizeSceneImage(p);
+                const againText=await inspectImageText(p,{strict:String(process.env.IMAGE_TEXT_QA_STRICT||'true').toLowerCase()!=='false',minWords:2,language:channelProfile?.language||series.language});
+                if(againText.suspicious)throw new Error(`the new picture has text in it (${ocrSummary(againText)})`);
+                const second=await checkScenePicture({file:p,scene,plan:planScene,cast:castHere,provider:checker,ffmpegPath:imageFfmpegPath});
+                if(second.score<=pictureMatch.score)throw new Error(`the new picture was not better (${second.score}/10)`);
+                await logMatch('info',`Scene ${sceneNumber}: the new picture fits the scene better (${pictureMatch.score} → ${second.score}/10).`);
+                pictureMatch={...second,remade:true,firstScore:pictureMatch.score};
+                usedPrompt=retryPrompt;
+                imageTextQa={...againText,checked:true};
+              }catch(e){
+                await fs.copyFile(firstCopy,p);
+                await logMatch('warning',`Scene ${sceneNumber}: kept the first picture (${String(e.message).slice(0,200)}).`);
+              }finally{await fs.rm(firstCopy,{force:true}).catch(()=>{});}
+              if(!pictureMatch.ok)await logMatch('warning',`Scene ${sceneNumber}: the picture still may not show the scene (${pictureMatch.score}/10). Check it during visual review and use Regenerate if needed.`);
+            }
+          }
           const asset=await validateImageAsset(p,expectedMode,sceneNumber);
           return {
+            pictureMatch,
             path:p,
             mode:expectedMode,
             resolution:`${normalized.width}x${normalized.height}`,

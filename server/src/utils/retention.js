@@ -22,7 +22,8 @@ export function scoreHook(hook, {narration = '', contentWords = null} = {}) {
   const words = h.split(/\s+/).filter(Boolean).length;
   let score = 5;
   if (startsWithOverusedOpener(h)) score -= 4;
-  if (words >= 5 && words <= 14) score += 2; else if (words > 20 || words < 4) score -= 2;
+  // Under 10 words, said within ~3 seconds, scores best (26 Dec 2026: 13-word hooks took 5 s).
+  if (words >= 4 && words <= 9) score += 2; else if (words <= 12 && words >= 4) score += 0.5; else if (words > 16 || words < 4) score -= 2; else score -= 1;
   if (/[?？]\s*$/.test(h)) score -= 0.5;             // a bold statement usually beats a question
   if (/[0-9०-९]/.test(h)) score += 0.5;               // concrete detail
   if (contentWords && narration) {

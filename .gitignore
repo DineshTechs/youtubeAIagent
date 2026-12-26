@@ -6,3 +6,7 @@ server/storage/
 *.log
 # workingv1.2.zip
 # workingv1.3.zip
+.claude-commit-msg.txt
+setup-auto-push.bat
+remove-auto-push.bat
+auto-push-hidden.vbs

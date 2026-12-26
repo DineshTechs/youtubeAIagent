@@ -13,7 +13,9 @@
 // v3: plans that express ideas through written words/numbers/screens are rejected.
 // v4: no collages/sequences, a one-line keyIdea per scene, people and places that fit the audience.
 // v5: the planner sees only the narration (it copied old descriptions); writing on boards, banners and calendar lists count as text.
-export const VISUAL_PLAN_VERSION = 5;
+// v6 (26 Dec 2026): a story cast (one fixed look per person, repeated in every picture of
+// that person), and each scene's picture shows the exact story moment it narrates.
+export const VISUAL_PLAN_VERSION = 6;
 
 export const STORY_VISUAL_PROMPT_RULE = 'Write every visualPrompt in ENGLISH even when the narration is in another language. Each visualPrompt is ONE single still frame (no camera movement, zooms, cuts, transitions, split screens, collages, panels, before/after pairs or "then" sequences) describing the concrete subject, action, setting and objects that literally illustrate what that scene\'s narration says. Never ask for on-screen text, captions, typography, titles or written words inside the image; text is added later in editing.';
 
@@ -142,13 +144,15 @@ export function buildVisualDirectorInstruction(profile = {}, seriesDoc = {}, { s
     'The narration is the source of truth. For EVERY scene, read its narration (it may be in Hindi or another language), understand exactly what is being said, and design ONE still image that literally illustrates that meaning for this channel\'s niche, audience and tone.',
     'Name the concrete subject, what they are doing, where, and the important objects. Do not replace specific ideas with generic portraits, a person staring at the camera, decorative scenery, abstract symbols or unrelated stock imagery. For abstract ideas, show a concrete everyday situation that a viewer would instantly connect to the narration.',
     'Each image is ONE moment in ONE place: no collages, panels, multiple frames, before/after pairs, split screens, "alternates between" or "then" sequences, and no camera movement, zooms, pans, cuts or transitions. If the narration lists several things, pick the single most telling one. Vary wide, medium and close-up framing across scenes. Keep recurring people, products and places consistent.',
+    'STORY MOMENTS: when the narration tells a story, each image shows the exact moment its scene narrates: who is there, what they are doing at that moment, where, and the emotion on their faces. Never a symbol, a generic mood picture or a person just thinking when the narration describes something happening. Scene 1 shows the most striking moment of the story that the hook points to.',
+    'CAST: first list in "cast" every person who appears in more than one scene, with one fixed English look: approximate age, gender, build, face, hair, skin tone and the same clothes in every scene (e.g. "Ravi: 28-year-old Indian man, slim, short black hair, light stubble, blue checked shirt, grey trousers"). In each scene, list in "people" the cast names visible in that image, and describe them in visualPrompt with those same look words so they look identical in every picture. People in only one scene are described in that scene only.',
     'Make the topic recognisable: a viewer who sees only the image should guess what the narration is about. First write keyIdea (2-6 English words naming the one idea the scene must get across, e.g. "small daily effort adds up"), then design the image around a concrete, instantly readable situation or visual metaphor for that idea, with the idea\'s key object or action large and in focus. Scene 1 (the hook) shows the central image of the whole video\'s topic, not a person staring or thinking. Do not just copy the given visualPrompt: improve it when it is generic, literal-minded or does not show the keyIdea.',
     'More examples of abstract ideas: "keep trying even when progress is small" -> a young woman watering a tiny sapling in a clay pot on a balcony at dawn; "learn from mistakes" -> a boy carefully re-building a fallen tower of wooden blocks, scattered blocks around him; "stay positive and confident" -> a young man standing tall on a rooftop with arms open to the morning sun; "share your dreams and inspire others" -> a woman teaching a small group of attentive children under a tree.',
     'Never put text, captions, typography, titles, logos, signs with writing or readable screens in the image; subtitles and titles are added later in editing. Ignore any editing directions in the visual style (text overlays, zooms, transitions).',
     'NEVER express an idea through written words, numbers, lists, labels, check marks, charts, timers or screens showing something (the image model cannot draw text, and such images are rejected). Show it through people, actions, objects and emotion instead. Examples: "five steps to success" -> a person climbing a sunlit stone staircase toward a summit; "break tasks into small parts" -> hands sorting a big pile of colourful blocks into small neat stacks; "25-minute focus" -> a person deeply concentrating at a desk with a classic kitchen timer beside them, face turned away from it; "celebrate small wins" -> a person smiling and raising a fist while colleagues clap.',
     audienceLook(profile, seriesDoc) ? `People and places must fit this channel's audience: show ${audienceLook(profile, seriesDoc)} (homes, streets, schools, offices, markets, fields) unless the narration is clearly about somewhere else.` : '',
     `ALL OUTPUT FIELDS MUST BE IN ENGLISH, even when the narration is not. Aspect ratio ${aspect}. Channel visual style (translate to English and keep only still-image qualities): ${style}.`,
-    'Return only JSON, no markdown, with shape {"visualStyle":"<short English still-image style>","scenes":[{"sceneNumber","narrationMeaning","keyIdea","subject","action","setting","importantObjects","emotion","camera","composition","visualPrompt"}]}. narrationMeaning: one short English sentence saying what the narration says. visualPrompt: 25-70 English words describing the single still image.',
+    'Return only JSON, no markdown, with shape {"visualStyle":"<short English still-image style>","cast":[{"name","look"}],"scenes":[{"sceneNumber","narrationMeaning","keyIdea","people","subject","action","setting","importantObjects","emotion","camera","composition","visualPrompt"}]}. people: array of cast names in that image (may be empty). narrationMeaning: one short English sentence saying what the narration says. visualPrompt: 25-70 English words describing the single still image.',
     'Do not impose children\'s-content styling unless the channel profile safetyMode is kids-and-family.',
     strict ? 'IMPORTANT: your previous answer was rejected (non-English text, or it asked for written words, numbers, lists or screens in the image). Every field must be in English, every image must show the idea without any visible text, and every image must be ONE moment (no collages, panels or sequences).' : ''
   ].filter(Boolean).join(' ');
@@ -190,12 +194,39 @@ export function normalizeVisualPlan(result, scenes = [], { now = () => new Date(
       subject: limit(plan.subject, 400), action: limit(plan.action, 500), setting: limit(plan.setting, 400),
       importantObjects: limit(plan.importantObjects, 500), emotion: limit(plan.emotion, 250),
       camera: limit(stripEditingDirections(plan.camera), 200), composition: limit(removeSequenceRequests(removeTextRequests(stripEditingDirections(plan.composition))), 400),
+      people: (Array.isArray(plan.people) ? plan.people : String(plan.people || '').split(/[,;]/)).map(p => limit(p, 40)).filter(isLatinName).slice(0, 6),
       visualPrompt
     };
   });
-  return { version: VISUAL_PLAN_VERSION, language: 'en', createdAt: now(), visualStyle: englishStillStyle(result.visualStyle, ''), scenes: normalized };
+  return { version: VISUAL_PLAN_VERSION, language: 'en', createdAt: now(), visualStyle: englishStillStyle(result.visualStyle, ''), cast: normalizeCast(result.cast), scenes: normalized };
 }
 
+// A person's name for the image model: Latin letters only (short names like "Ravi" are fine).
+const isLatinName = p => Boolean(p) && /[A-Za-z]{2}/.test(p) && !String(p).match(NON_LATIN_LETTER);
+
+// The story's people, each with one fixed look (English only; at most 6 people).
+export function normalizeCast(cast) {
+  const seen = new Set();
+  return (Array.isArray(cast) ? cast : []).map(c => ({
+    name: limit(removeTextRequests(String(c?.name || '')), 40),
+    look: limit(removeSequenceRequests(removeTextRequests(stripEditingDirections(String(c?.look || c?.appearance || '')))), 260)
+  })).filter(c => isLatinName(c.name) && c.look.length >= 12 && isEnglishVisualText(c.look) && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).slice(0, 6);
+}
+
+// Cast members shown in one scene: the ones the plan lists for it, or any whose name
+// appears in its picture description.
+export function castForScene(plan, sceneNumber) {
+  const cast = Array.isArray(plan?.cast) ? plan.cast : [];
+  if (!cast.length) return [];
+  const scene = plan?.scenes?.find(s => Number(s.sceneNumber) === Number(sceneNumber));
+  if (!scene) return [];
+  const listed = new Set((scene.people || []).map(p => String(p).toLowerCase()));
+  const text = String(scene.visualPrompt || '').toLowerCase();
+  return cast.filter(c => listed.has(c.name.toLowerCase()) || new RegExp(`\\b${c.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text));
+}
+
+// v5 plans (no cast) are still accepted, so videos that already exist are not re-planned
+// and their pictures are not remade just because of this update.
 export function isCurrentVisualPlan(plan, sceneCount) {
-  return Boolean(plan && plan.version === VISUAL_PLAN_VERSION && Array.isArray(plan.scenes) && plan.scenes.length === sceneCount && plan.scenes.every(s => isEnglishVisualText(s.visualPrompt)));
+  return Boolean(plan && Number(plan.version) >= 5 && Array.isArray(plan.scenes) && plan.scenes.length === sceneCount && plan.scenes.every(s => isEnglishVisualText(s.visualPrompt)));
 }

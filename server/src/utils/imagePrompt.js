@@ -138,7 +138,8 @@ function characterContextOf(characters) {
     .filter(Boolean).join('; ').slice(0, 520);
 }
 
-export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null, characters = [], channelProfile = null, series = {}, visualDirector = {}, promptStyle = 'standard' } = {}) {
+// cast: the story's people in this scene, each with one fixed look (see castForScene in visualPlan.js).
+export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null, characters = [], cast = [], channelProfile = null, series = {}, visualDirector = {}, promptStyle = 'standard' } = {}) {
   const plan = visualPlan?.scenes?.find(x => Number(x.sceneNumber) === Number(scene.sceneNumber || index + 1));
   // Image models (FLUX especially) only understand English. Prefer an English
   // description: the scene's own prompt if English, else the Visual Director's.
@@ -155,7 +156,8 @@ export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null
   // People and places that fit the audience (e.g. Indian people for a Hindi channel),
   // unless the scene already says who/where.
   const look = audienceLook(channelProfile || {}, series || {});
-  const lookLine = look && needsAudienceLook(`${visualBrief} ${characterContextOf(characters)}`) ? look : '';
+  const castContext = (cast || []).map(c => cleanVisualText(`${c.name}: ${c.look}`, 260)).filter(Boolean).join('; ').slice(0, 600);
+  const lookLine = look && needsAudienceLook(`${visualBrief} ${characterContextOf(characters)} ${castContext}`) ? look : '';
   const characterContext = characterContextOf(characters);
   const profileStyle = channelProfile?.visual?.style || series?.visualStyle || 'cinematic, high-quality visuals';
   const rawStyle = cleanVisualText(isEnglishVisualText(visualPlan?.visualStyle) ? visualPlan.visualStyle : (promptStyle === 'flux' ? englishStillStyle(profileStyle) : profileStyle), 120) || 'cinematic, high-quality visuals';
@@ -172,6 +174,7 @@ export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null
     const subject = fluxClean(visualBrief || planVisuals || 'A clear, expressive moment with a recognizable subject and setting');
     const fluxPrompt = [
       `${subject}.`,
+      castContext ? `${fluxClean(castContext)}.` : '',
       lookLine ? `${lookLine}.` : '',
       characterContext ? `${fluxClean(characterContext)}.` : '',
       `${fluxClean(style)}.`,
@@ -191,6 +194,7 @@ export function buildSceneImagePrompt({ scene = {}, index = 0, visualPlan = null
     meaning ? `It must clearly illustrate what the narration says: ${meaning}.` : '',
     lookLine ? `People and setting: ${lookLine}.` : '',
     planVisuals && planVisuals !== visualBrief ? `Visual details: ${planVisuals}.` : '',
+    castContext ? `People in this picture, with exactly this look in every picture of them: ${castContext}.` : '',
     characterContext ? `Character appearance: ${characterContext}.` : '',
     continuity,
     `Visual style: ${style}.`,

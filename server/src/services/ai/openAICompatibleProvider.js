@@ -1,6 +1,7 @@
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress} from './aiEvents.js';
+import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
 import { env } from '../../config/env.js';
 
 function parseJson(text, label) {
@@ -162,19 +163,23 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
 export class OpenAICompatibleProvider {
   constructor({ name, apiKey, baseUrl, model, textSettings = {} }) {
     this.name = name; this.apiKey = apiKey; this.baseUrl = baseUrl; this.model = model; this.temperature=Number.isFinite(Number(textSettings.temperature))?Number(textSettings.temperature):0.2; this.maxOutputTokens=Number(textSettings.maxOutputTokens)||null;
+    // Picture check (utils/sceneMatch.js) only for providers with a model that can see
+    // pictures; others don't get the method, so the provider chain passes over them quietly.
+    this.visionModel = visionModelFor(name);
+    if (this.visionModel) this.checkImageMatch = (jpeg, instruction, brief) => requestImageJson({baseUrl: this.baseUrl, apiKey: this.apiKey, model: this.visionModel, label: `${this.name} picture check`, text: `${instruction}\n\nSCENE:\n${brief}`, jpeg});
   }
 
   async generateStory({ series, channelProfile={}, characters=[], episodeNumber, topic, recentStories=[], language=channelProfile.language||series?.language||'English', format=channelProfile.content?.primaryFormat||'Short', durationSec=55, hookStyle=channelProfile.content?.hookStyle||'Curiosity', audience=channelProfile.audience?.description||series?.targetAge||'General audience' }) {
     const profile=channelProfile||{};
     const characterText=characters.map(c=>`${c.name}: ${c.personality||''}. Appearance: ${c.appearance||''}. Voice: ${c.voiceProfile||'natural, engaging narration'}`).join('\n');
     const visual=profile.visual||{},content=profile.content||{},narration=profile.narration||{},editorial=profile.editorial||{};
-    const prompt=`Create one original YouTube ${format} for this channel.\nChannel: ${series.name}\nChannel premise: ${series.premise}\nNiche: ${profile.niche||series.niche||'General'}\nSub-niche: ${profile.subNiche||'Not specified'}\nTarget audience: ${audience}\nAudience knowledge level: ${profile.audience?.knowledgeLevel||'general'}\nLanguage: ${language}\nChannel content style: ${content.primaryFormat||'Explainer'}\nContent tone: ${content.tone||'Engaging and audience-appropriate'}\nStorytelling approach: ${content.storytellingApproach||'Clear and niche-appropriate'}\nPacing: ${content.pacing||'Dynamic but easy to follow'}\nVisual style: ${visual.style||series.visualStyle||'Cinematic, high-quality visuals'}\nAspect ratio: ${visual.aspectRatio||'9:16'}\nNarration style: ${narration.voiceStyle||'Natural, clear and engaging'}\nChannel strategy: ${JSON.stringify(series.contentStrategy||{})}\nChannel research summary: ${JSON.stringify(series.channelResearch?.strategy||{})}\nChannel profile: ${JSON.stringify(profile)}\nCreator rules: ${(series.rules||[]).join('; ')}\nCharacters or recurring hosts (use only when relevant to this channel):\n${characterText||'No recurring fictional characters required; use real-world subjects, presenters, objects, locations or demonstrations as appropriate.'}\nEpisode: ${episodeNumber}\nRecent generated videos (DO NOT repeat these topics/titles): ${JSON.stringify(recentStories)}\nTopic: ${topic||'choose a fresh topic that fits the channel niche and strategy'}\n\nRequirements: at most ${durationSec} seconds of narration (a limit, not a target: as long as the idea needs, never padded); exactly 4-6 scenes for this short-form generation mode; write title, hook, topic, narration and on-screen text in ${language}; use natural language for the target audience (${audience}); a single concise ${hookStyle} hook of 3-10 spoken words deliverable in about 2-3 seconds; put that exact hook as the FIRST words of scene 1 narration; scene 1 should focus on the hook only, then move into context in scene 2; plan a meaningful visual/action beat by 5-7 seconds; match the channel's tone, format and visual identity; every visualPrompt must depict the exact subjects, action, setting and objects described by its narration; ${STORY_VISUAL_PROMPT_RULE} never make a generic or unrelated image; use concrete camera composition; do not force cartoon or child-friendly styling unless the channel profile explicitly requests it. Follow editorial safety mode: ${editorial.safetyMode||'standard'}. Keep factual claims appropriately qualified and do not invent sources, statistics or quotations. Follow these originality rules: ${(editorial.originalityRules||[]).join('; ')}. ${profileDirectives(profile)} Return ONLY JSON with title, searchPhrase, topic, hook, script, scenes. Each scene must contain sceneNumber, durationSec, visualPrompt, narration, onScreenText.`;
+    const prompt=`Create one original YouTube ${format} for this channel.\nChannel: ${series.name}\nChannel premise: ${series.premise}\nNiche: ${profile.niche||series.niche||'General'}\nSub-niche: ${profile.subNiche||'Not specified'}\nTarget audience: ${audience}\nAudience knowledge level: ${profile.audience?.knowledgeLevel||'general'}\nLanguage: ${language}\nChannel content style: ${content.primaryFormat||'Explainer'}\nContent tone: ${content.tone||'Engaging and audience-appropriate'}\nStorytelling approach: ${content.storytellingApproach||'Clear and niche-appropriate'}\nPacing: ${content.pacing||'Dynamic but easy to follow'}\nVisual style: ${visual.style||series.visualStyle||'Cinematic, high-quality visuals'}\nAspect ratio: ${visual.aspectRatio||'9:16'}\nNarration style: ${narration.voiceStyle||'Natural, clear and engaging'}\nChannel strategy: ${JSON.stringify(series.contentStrategy||{})}\nChannel research summary: ${JSON.stringify(series.channelResearch?.strategy||{})}\nChannel profile: ${JSON.stringify(profile)}\nCreator rules: ${(series.rules||[]).join('; ')}\nCharacters or recurring hosts (use only when relevant to this channel):\n${characterText||'No recurring fictional characters required; use real-world subjects, presenters, objects, locations or demonstrations as appropriate.'}\nEpisode: ${episodeNumber}\nRecent generated videos (DO NOT repeat these topics/titles): ${JSON.stringify(recentStories)}\nTopic: ${topic||'choose a fresh topic that fits the channel niche and strategy'}\n\nRequirements: at most ${durationSec} seconds of narration (a limit, not a target: as long as the idea needs, never padded); ${sceneRule(durationSec)}; write title, hook, topic, narration and on-screen text in ${language}; use natural language for the target audience (${audience}); a ${hookStyle} hook: ${HOOK_RULE}; put that exact hook as the FIRST words of scene 1 narration; scene 1 should focus on the hook only, then move into context in scene 2; plan a meaningful visual/action beat by 5-7 seconds; match the channel's tone, format and visual identity; every visualPrompt must depict the exact subjects, action, setting and objects described by its narration; ${STORY_VISUAL_PROMPT_RULE} never make a generic or unrelated image; use concrete camera composition; do not force cartoon or child-friendly styling unless the channel profile explicitly requests it. Follow editorial safety mode: ${editorial.safetyMode||'standard'}. Keep factual claims appropriately qualified and do not invent sources, statistics or quotations. Follow these originality rules: ${(editorial.originalityRules||[]).join('; ')}. ${profileDirectives(profile)} Return ONLY JSON with title, searchPhrase, topic, hook, script, scenes. Each scene must contain sceneNumber, durationSec, visualPrompt, narration, onScreenText.`;
     return requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} story generation`,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens});
   }
 
   async qualityCheck({ story, series, channelProfile={} }) {
     const compactStory={title:story?.title,topic:story?.topic,hook:story?.hook,scenes:Array.isArray(story?.scenes)?story.scenes.map(s=>({sceneNumber:s.sceneNumber,narration:s.narration,onScreenText:s.onScreenText,visualPrompt:s.visualPrompt})):[]};
-    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. Return ONLY JSON: {"pass":true,"score":100,"notes":[]}. Keep notes short (max 5). STORY: ${JSON.stringify(compactStory)}`;
+    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. ${storyChecklist()} Return ONLY JSON: {"pass":true,"score":100,"notes":[]}. Keep notes short (max 5). STORY: ${JSON.stringify(compactStory)}`;
     return requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} quality check`,temperature:Math.min(this.temperature,0.3),maxOutputTokens:Math.min(this.maxOutputTokens||600,600)});
   }
 
@@ -190,6 +195,29 @@ export class OpenAICompatibleProvider {
       label: `${this.name} connection test`
     });
   }
+}
+
+// Model that can look at pictures, per provider: <NAME>_VISION_MODEL in .env (e.g.
+// GROQ_VISION_MODEL), "off" to turn it off. Groq and Mistral have a default.
+const VISION_DEFAULTS = {GROQ: 'meta-llama/llama-4-scout-17b-16e-instruct', MISTRAL: 'mistral-small-latest'};
+export function visionModelFor(name, environment = process.env) {
+  const key = String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const set = String(environment[`${key}_VISION_MODEL`] ?? '').trim();
+  if (/^(off|none|false|0)$/i.test(set)) return '';
+  return set || VISION_DEFAULTS[key] || '';
+}
+async function requestImageJson({baseUrl, apiKey, model, label, text, jpeg, fetchImpl = fetch}) {
+  if (!apiKey) throw new Error(`${label}: API key is not configured.`);
+  const r = await fetchImpl(`${baseUrl}/chat/completions`, {
+    signal: AbortSignal.timeout(60000), method: 'POST',
+    headers: {Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json'},
+    body: JSON.stringify({model, temperature: 0, max_tokens: 300, response_format: {type: 'json_object'},
+      messages: [{role: 'user', content: [{type: 'text', text}, {type: 'image_url', image_url: {url: `data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`}}]}]})
+  });
+  const body = await r.text();
+  if (!r.ok) throw new Error(`${label} failed (${r.status}) with model ${model}: ${body.slice(0, 200)}`);
+  let data; try { data = JSON.parse(body); } catch { throw new Error(`${label} returned an unreadable answer.`); }
+  return parseJson(data?.choices?.[0]?.message?.content || '', label);
 }
 
 // Any OpenAI-compatible script provider from the catalog (OpenRouter, Mistral,
