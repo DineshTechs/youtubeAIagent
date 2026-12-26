@@ -3,6 +3,7 @@
 // ("मुसीबत में दोस्त"), too few words to explain anything, far more than the time limit
 // allows, or the same sentence twice.
 const WORDS_PER_SECOND = {hindi: 2.3, english: 2.5};
+export const THIN_SCENE_WORDS = 12;
 const words = t => String(t || '').trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w));
 const sentenceKey = t => String(t || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 
@@ -34,6 +35,10 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
   if (total < limits.minWords) problems.push(`only ${total} spoken words, too few to explain the idea (at least about ${limits.minWords})`);
   if (total > limits.overWords) problems.push(`${total} spoken words is longer than the ${limits.maxSeconds}-second limit allows (about ${limits.maxWords} at most)`);
   counts.forEach((n, i) => { if (n < 5 && i < scenes.length - 1) problems.push(`scene ${i + 1} has only ${n} word${n === 1 ? '' : 's'} (“${String(scenes[i]?.narration || '').trim().slice(0, 40)}”)`); });
+  // Note-style scenes (26 Dec 2026): two or more middle scenes under 12 words (about 5 s)
+  // read like notes, not narration. The opening hook and the last scene may be short.
+  const thin = counts.map((n, i) => ({n, i})).filter(({n, i}) => i > 0 && i < scenes.length - 1 && n >= 5 && n < THIN_SCENE_WORDS);
+  if (thin.length >= 2) problems.push(`scenes ${thin.map(t => t.i + 1).join(', ')} read like short notes (${thin.map(t => t.n).join(', ')} words), not narration: tell each moment in one or two full spoken sentences that explain what happened, why it matters and how the person felt (about 18-25 words per scene), without going over the length limit`);
   const seen = new Map();
   scenes.forEach((s, i) => {
     for (const sentence of String(s?.narration || '').split(/(?<=[.!?।॥])\s+/u)) {

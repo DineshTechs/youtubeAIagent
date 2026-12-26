@@ -1,4 +1,5 @@
 import { getActiveProvider } from '../ai/index.js';
+import { cleanSkillTitle } from '../../utils/skillTitle.js';
 import { scoreHook, lintTitle, editDecisions, chapters, retention, viral } from './localTools.js';
 
 const skillNames = ['yt-script','yt-package','yt-edit','yt-comment','yt-plan','yt-viral','yt-retention','yt-shorts','yt-seo','yt-chapters','yt-audit'];
@@ -127,7 +128,7 @@ export async function optimizeForGeneration({story,series,channelProfile={},topi
   const effectiveScript=titleOrSlice(scriptResult?.script||scriptText,12000);
 
   const packageResult=await run('yt-package',{topic:topic||base.topic||base.title||'',script:effectiveScript,titleHint:base.title||'',thumbnailHint:base.thumbnailText||''},()=>runSkill('yt-package',{topic:topic||base.topic||base.title||'',script:effectiveScript,titleHint:base.title||'',thumbnailHint:base.thumbnailText||''}));
-  if(packageResult){output.package=packageResult;const pairs=packageResult.pairs||packageResult.topPairs||packageResult.titles||[];const winner=packageResult.winner||packageResult.winnerBrief?.title||packageResult.recommended||null;const first=Array.isArray(pairs)?pairs[0]:null;const titleCandidate=typeof winner==='string'?winner:winner?.title||first?.title;if(titleCandidate) output.applied.title=String(titleCandidate).trim();}
+  if(packageResult){output.package=packageResult;const pairs=packageResult.pairs||packageResult.topPairs||packageResult.titles||[];const winner=packageResult.winner||packageResult.winnerBrief?.title||packageResult.recommended||null;const first=Array.isArray(pairs)?pairs[0]:null;const titleCandidate=cleanSkillTitle(typeof winner==='string'?winner:winner?.title)||cleanSkillTitle(first?.title);if(titleCandidate) output.applied.title=titleCandidate;}
 
   const edit=transcript?await run('yt-edit',{transcript},()=>runSkill('yt-edit',{transcript})):null; if(!transcript) skip('yt-edit',{transcript},'No scene narration available.');
   const plan=await run('yt-plan',{niche:series?.name||topic||base.topic||'YouTube story channel',cadence:jobPayload.cadence||'1 long video + 3 Shorts',capacity:jobPayload.capacity||'unknown',goals:jobPayload.goals||'Publish consistently and improve viewer retention.'},()=>runSkill('yt-plan',{niche:series?.name||topic||base.topic||'YouTube story channel',cadence:jobPayload.cadence||'1 long video + 3 Shorts',capacity:jobPayload.capacity||'unknown',goals:jobPayload.goals||'Publish consistently and improve viewer retention.'}));
