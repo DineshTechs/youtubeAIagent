@@ -174,7 +174,16 @@ export class OpenAICompatibleProvider {
     const characterText=characters.map(c=>`${c.name}: ${c.personality||''}. Appearance: ${c.appearance||''}. Voice: ${c.voiceProfile||'natural, engaging narration'}`).join('\n');
     const visual=profile.visual||{},content=profile.content||{},narration=profile.narration||{},editorial=profile.editorial||{};
     const prompt=`Create one original YouTube ${format} for this channel.\nChannel: ${series.name}\nChannel premise: ${series.premise}\nNiche: ${profile.niche||series.niche||'General'}\nSub-niche: ${profile.subNiche||'Not specified'}\nTarget audience: ${audience}\nAudience knowledge level: ${profile.audience?.knowledgeLevel||'general'}\nLanguage: ${language}\nChannel content style: ${content.primaryFormat||'Explainer'}\nContent tone: ${content.tone||'Engaging and audience-appropriate'}\nStorytelling approach: ${content.storytellingApproach||'Clear and niche-appropriate'}\nPacing: ${content.pacing||'Dynamic but easy to follow'}\nVisual style: ${visual.style||series.visualStyle||'Cinematic, high-quality visuals'}\nAspect ratio: ${visual.aspectRatio||'9:16'}\nNarration style: ${narration.voiceStyle||'Natural, clear and engaging'}\nChannel strategy: ${JSON.stringify(series.contentStrategy||{})}\nChannel research summary: ${JSON.stringify(series.channelResearch?.strategy||{})}\nChannel profile: ${JSON.stringify(profile)}\nCreator rules: ${(series.rules||[]).join('; ')}\nCharacters or recurring hosts (use only when relevant to this channel):\n${characterText||'No recurring fictional characters required; use real-world subjects, presenters, objects, locations or demonstrations as appropriate.'}\nEpisode: ${episodeNumber}\nRecent generated videos (DO NOT repeat these topics/titles): ${JSON.stringify(recentStories)}\nTopic: ${topic||'choose a fresh topic that fits the channel niche and strategy'}\n\nRequirements: at most ${durationSec} seconds of narration (a limit, not a target: as long as the idea needs, never padded); ${sceneRule(durationSec)}; write title, hook, topic, narration and on-screen text in ${language}; use natural language for the target audience (${audience}); a ${hookStyle} hook: ${HOOK_RULE}; put that exact hook as the FIRST words of scene 1 narration; scene 1 should focus on the hook only, then move into context in scene 2; plan a meaningful visual/action beat by 5-7 seconds; match the channel's tone, format and visual identity; every visualPrompt must depict the exact subjects, action, setting and objects described by its narration; ${STORY_VISUAL_PROMPT_RULE} never make a generic or unrelated image; use concrete camera composition; do not force cartoon or child-friendly styling unless the channel profile explicitly requests it. Follow editorial safety mode: ${editorial.safetyMode||'standard'}. Keep factual claims appropriately qualified and do not invent sources, statistics or quotations. Follow these originality rules: ${(editorial.originalityRules||[]).join('; ')}. ${profileDirectives(profile)} Return ONLY JSON with title, searchPhrase, topic, hook, script, scenes. Each scene must contain sceneNumber, durationSec, visualPrompt, narration, onScreenText.`;
-    return requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} story generation`,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens});
+    const label=`${this.name} story generation`;
+    const first=storyFromAnswer(await requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens}));
+    if(first.ok) return first.story;
+    // Some models (Sarvam, 26 Dec 2026) answer JSON mode with an object that has no scenes:
+    // ask once more in plain-text mode, and say what came back if that fails too.
+    aiProgress(`${this.name} answered without scenes; asking once more in text mode.`, {label});
+    const fb=await callGroq({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${label} text mode`,jsonMode:false,temperature:this.temperature,maxOutputTokens:this.maxOutputTokens});
+    let second; try { second=storyFromAnswer(parseJson(fb.content,label)); } catch(e) { second={ok:false,preview:String(fb.content||'').slice(0,200)}; }
+    if(second.ok) return second.story;
+    throw new Error(`${label} returned a script with no scenes (answer began: ${(second.preview||first.preview||'(empty)').replace(/\s+/g,' ').slice(0,200)})`);
   }
 
   async qualityCheck({ story, series, channelProfile={} }) {
@@ -195,6 +204,29 @@ export class OpenAICompatibleProvider {
       label: `${this.name} connection test`
     });
   }
+}
+
+// A story answer in the shape the app expects: scenes may come nested one level down
+// ({"story":{...}}), under another name ("Scenes", "scene_list") or with the spoken text
+// under another key ("text", "voiceover", "script").
+const SCENE_KEYS = ['scenes', 'Scenes', 'scene_list', 'sceneList', 'scene'];
+const NARRATION_KEYS = ['narration', 'Narration', 'text', 'voiceover', 'voice_over', 'script', 'dialogue', 'spokenText', 'spoken_text'];
+export function storyFromAnswer(answer) {
+  const preview = (() => { try { return JSON.stringify(answer).slice(0, 200); } catch { return String(answer).slice(0, 200); } })();
+  const findScenes = o => (o && typeof o === 'object' ? SCENE_KEYS.map(k => o[k]).find(Array.isArray) : null);
+  let story = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
+  if (Array.isArray(answer)) story = {scenes: answer};
+  if (!findScenes(story)) {
+    const inner = Object.values(story).find(v => v && typeof v === 'object' && !Array.isArray(v) && findScenes(v));
+    if (inner) story = {...story, ...inner};
+  }
+  const raw = findScenes(story) || [];
+  const scenes = raw.map((s, i) => {
+    if (typeof s === 'string') return {sceneNumber: i + 1, narration: s};
+    const narration = NARRATION_KEYS.map(k => s?.[k]).find(v => typeof v === 'string' && v.trim()) || '';
+    return {...s, sceneNumber: Number(s?.sceneNumber || s?.scene_number || s?.number) || i + 1, narration};
+  }).filter(s => String(s.narration).trim());
+  return scenes.length ? {ok: true, story: {...story, scenes}} : {ok: false, preview};
 }
 
 // Model that can look at pictures, per provider: <NAME>_VISION_MODEL in .env (e.g.
