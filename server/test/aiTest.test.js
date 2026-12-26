@@ -166,3 +166,52 @@ test('the tokens of each AI in a test are added up and shown', async () => {
   assert.ok(run.items[0].log.some(l => /Tokens — gemini \(m\), Script: 1,000 in \/ 400 out/.test(l.message)));
   await fs.rm(dir, {recursive: true, force: true});
 });
+
+// 26 Dec 2026: the YouTube-skill hook was said twice ("Hook phrase repeated in narration").
+const SKILL_HOOK = 'मेहनत का कोई शॉर्टकट नहीं होता, रातों-रात अमीर बनना सपना है';
+const storyWith = extra => who => { const s = story(who); extra(s.scenes); return s; };
+const skillsWithHook = async () => ({successCount: 7, totalSkills: 11, skippedCount: 4, failedCount: 0, applied: {title: 'नया शीर्षक', hook: SKILL_HOOK}, script: {hooks: []}});
+
+test('a YouTube-skill hook that a later line already says is not added: the script keeps its own opening', async () => {
+  const dir = await tmp();
+  const deps = fakeDeps(dir, {storyFor: storyWith(sc => { sc[2].narration += ' मेहनत का कोई शॉर्टकट नहीं होता और रातों-रात अमीर बनना सिर्फ सपना है।'; })});
+  deps.optimizeForGeneration = skillsWithHook;
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order'})).id);
+  const hookStage = run.items[0].stages.find(s => s.name === 'Opening hook');
+  assert.match(hookStage.detail, /already said later in the script, so the script's own opening is kept/);
+  assert.equal(run.items[0].output.scenes[0].narration.includes('शॉर्टकट'), false, 'scene 1 does not say the skill hook');
+  assert.equal(run.items[0].output.hook, 'कोई आपको बचाने नहीं आएगा।');
+  await fs.rm(dir, {recursive: true, force: true});
+});
+
+test('quality check says the hook is said twice: the opening is put back and the whole script is checked again, including its flow', async () => {
+  const dir = await tmp(); const checks = [];
+  const deps = fakeDeps(dir, {storyFor: storyWith(sc => { sc[2].narration += ' उसने मेहनत छोड़ दी।'; sc[3].narration += ' वह अमीर बनना चाहता था।'; sc[4].narration += ' यह एक सपना था।'; })});
+  deps.optimizeForGeneration = skillsWithHook;
+  const base = deps.textProvider;
+  deps.textProvider = async id => ({...(await base(id)), qualityCheck: async a => { checks.push({focus: a.focus || '', scene1: a.story.scenes[0].narration}); return checks.length === 1 ? {pass: false, score: 78, notes: ['Hook phrase repeated in narration', 'Opening hook repeats later line']} : {pass: true, score: 86, notes: []}; }});
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order'})).id);
+  assert.equal(checks.length, 2);
+  assert.ok(checks[0].scene1.startsWith('मेहनत का कोई शॉर्टकट'), 'first check: the skill hook was added to scene 1');
+  assert.equal(checks[1].scene1.includes('शॉर्टकट'), false, 'recheck: scene 1 is back as the script wrote it');
+  assert.match(checks[1].focus, /still flows.*each scene leads naturally into the next/);
+  const qa = run.items[0].stages.find(s => s.name === 'Quality check');
+  assert.match(qa.detail, /checked again, including its flow: passed \(score 86\)/);
+  assert.equal(run.items[0].output.qa.pass, true);
+  await fs.rm(dir, {recursive: true, force: true});
+});
+
+test('a quality-check failure for other reasons is not "repaired"', async () => {
+  const dir = await tmp(); let n = 0;
+  const deps = fakeDeps(dir);
+  deps.optimizeForGeneration = skillsWithHook;
+  const base = deps.textProvider;
+  deps.textProvider = async id => ({...(await base(id)), qualityCheck: async () => { n++; return {pass: false, score: 50, notes: ['no clear takeaway', 'grammar mistakes in scene 4']}; }});
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order'})).id);
+  assert.equal(n, 1);
+  assert.equal(run.items[0].output.qa.pass, false);
+  await fs.rm(dir, {recursive: true, force: true});
+});

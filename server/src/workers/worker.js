@@ -21,7 +21,7 @@ import {narrationLooksCut,minSpeechSeconds} from '../utils/audioTiming.js';
 import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
-import {applyOpeningHook,chooseHook,removeRepeatedOpening} from '../utils/openingRetention.js';
+import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
@@ -187,6 +187,17 @@ async function runJob(job){
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:chosen.topic?`Topic (${chosen.source}${chosen.idea?.trend?`, trend "${chosen.idea.trend}"`:''}): ${chosen.topic}`:`Topic chosen by the AI. ${chosen.note||''}`,level:'info'}}});
       }
       const generationTopic=chosen.topic||null;
+      // Topic queue (26 Dec 2026): it moves on only once the script has passed its checks.
+      // A script that fails keeps its topic for one more try (with a new script); a topic
+      // that fails twice in a row is passed over so the queue never gets stuck on it.
+      const topicCursorNow=Number(series.topicCursor||0);
+      const advanceTopic=async()=>{if(!chosen.advanceQueue)return;const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(topicCursorNow+1)%Math.max(1,n),topicRetry:null}});};
+      const topicFailed=async(reason)=>{
+        if(!chosen.advanceQueue)return;
+        const r=series.topicRetry;
+        if(r&&Number(r.cursor)===topicCursorNow&&Number(r.fails)>=1){await advanceTopic();await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:'This topic has now failed twice in a row; the topic queue moves on to the next topic.'}}});}
+        else{await Series.findByIdAndUpdate(series._id,{$set:{topicRetry:{cursor:topicCursorNow,fails:1,reason:String(reason||'').slice(0,200),at:new Date()}}});await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'The topic stays first in the queue, so the next attempt tries it again with a new script.'}}});}
+      };
       let storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||engStory.targetSeconds||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
       // Too thin a script (a 3-word scene, far too few words for the length, a repeated
       // sentence) is written once more with the problems spelled out.
@@ -208,10 +219,9 @@ async function runJob(job){
       {
         const target=job.payload?.durationSec||engStory.targetSeconds||55;
         const junk=scriptJunk(storyData,{targetSeconds:target,language:channelProfile.language});
+        if(junk.junk){await topicFailed('junk script');}
         if(junk.junk)throw new Error(`Script rejected before making pictures: ${junk.reasons.join('; ')}. No images or narration were made; the next attempt writes a new script.`);
       }
-      // Move to the next queued topic only once the script exists, so a failed attempt keeps its topic.
-      if(chosen.advanceQueue){const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(Number(series.topicCursor||0)+1)%Math.max(1,n)}});}
       await assertNotCancelled(jobId,null);
       await updateJob(jobId,14,'YOUTUBE_OPTIMIZING','Running all 11 YouTube Skills and recording each step.');
       const youtubeOptimization=await traceStage(jobId,'YOUTUBE_OPTIMIZATION',{topic:job.payload?.topic,title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0},()=>optimizeForGeneration({
@@ -230,6 +240,8 @@ async function runJob(job){
       // in a different script/language (especially important for Hindi narration).
       if(youtubeOptimization.applied?.title) storyData.title=youtubeOptimization.applied.title;
       const originalHook=String(storyData.hook||'').trim();
+      // The opening as the script AI wrote it, to put back if a swapped-in hook is said twice.
+      const beforeHook={hook:storyData.hook,script:storyData.script,scene1:storyData.scenes?.[0]?.narration};
       const optimizedHook=String(youtubeOptimization.applied?.hook||'').trim();
       const requestedLanguage=job.payload?.language||series.language||'English';
       // The skill's hook is written from the topic only: use it only if it is in the right
@@ -237,7 +249,14 @@ async function runJob(job){
       const hookChoice=chooseHook({original:originalHook,optimized:optimizedHook,alternatives:(youtubeOptimization.script?.hooks||[]).slice(0,5),story:storyData,language:requestedLanguage,avoidOverused:engStory.strongHook});
       storyData.hook=hookChoice.hook;
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Opening hook: using the ${hookChoice.source==='optimized'?'YouTube-skill':hookChoice.source==='alternative'?'best-scoring alternative':"story's own"} hook (${hookChoice.reason}).`}}});
-      const openingHookResult=applyOpeningHook(storyData,requestedLanguage);
+      let openingHookResult=applyOpeningHook(storyData,requestedLanguage);
+      const putBackOpening=()=>{storyData.hook=beforeHook.hook;storyData.script=beforeHook.script;if(storyData.scenes?.[0])storyData.scenes[0].narration=beforeHook.scene1;openingHookResult=applyOpeningHook(storyData,requestedLanguage);};
+      const openingChanged=()=>String(storyData.hook||'').trim()!==originalHook||storyData.scenes?.[0]?.narration!==beforeHook.scene1;
+      // A swapped-in hook that a later line already says would be heard twice: keep the script's own opening.
+      if(hookChoice.source!=='story'&&openingHookResult.inserted&&hookRepeatsLater(storyData.hook,storyData.scenes)){
+        putBackOpening();
+        await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:"The YouTube-skill hook is already said later in the script; keeping the script's own opening so it isn't heard twice."}}});
+      }
       // The main character's closing line ends every video (added once, nothing removed).
       const closing=ensureClosingLine(storyData,channelProfile.characters);
       if(closing.added)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Closing line added: “${closing.line}”.`}}});
@@ -249,9 +268,23 @@ async function runJob(job){
       if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
       storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(searchPhrase?{searchPhrase}:{}),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:openingHookResult.applied?(openingHookResult.inserted?`Opening hook inserted into spoken scene 1 narration (${requestedLanguage}).`:'Opening hook already present in scene 1 narration.'):`Opening hook not inserted: ${openingHookResult.reason}`,level:openingHookResult.applied?'info':'warning'}}});
-      const qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
+      let qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
       await updateJob(jobId,22,'SCRIPT_QA',`Script QA ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}). YouTube Skills: ${youtubeOptimization.successCount}/${youtubeOptimization.totalSkills} completed, ${youtubeOptimization.skippedCount} skipped, ${youtubeOptimization.failedCount} failed.`);
-      if(!qa.pass) throw new Error(`Script QA failed: ${(qa.notes||[]).join('; ')}`);
+      // The check says the hook is said twice and the app changed the opening: put back the
+      // script's own opening (nothing else is cut), check length and junk again, then run the
+      // whole quality check again with an extra instruction to check that the script still flows.
+      const scene1BeforeRepair=storyData.scenes?.[0]?.narration;
+      if(!qa.pass&&mentionsHookRepeat(qa.notes)&&openingChanged()){putBackOpening();ensureClosingLine(storyData,channelProfile.characters);}
+      if(!qa.pass&&mentionsHookRepeat(qa.notes)&&storyData.scenes?.[0]?.narration!==scene1BeforeRepair){
+        await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Quality check: the opening hook was said twice (${(qa.notes||[]).join('; ').slice(0,200)}). Putting back the script's own opening and checking again, including the flow.`}}});
+        const target=job.payload?.durationSec||engStory.targetSeconds||55;
+        const junkAfter=scriptJunk(storyData,{targetSeconds:target,language:channelProfile.language});
+        if(junkAfter.junk){await topicFailed('junk after hook repair');throw new Error(`Script rejected after removing the repeated hook: ${junkAfter.reasons.join('; ')}.`);}
+        qa=await traceStage(jobId,'SCRIPT_QA_RECHECK',{title:storyData?.title,sceneCount:storyData.scenes.length,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile,focus:FLOW_RECHECK}),{provider:job.payload?.aiProvider||'active'});
+        await updateJob(jobId,22,'SCRIPT_QA',`Script QA recheck ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}) after removing the repeated hook.`);
+      }
+      if(!qa.pass){await topicFailed('script QA');throw new Error(`Script QA failed: ${(qa.notes||[]).join('; ')}`);}
+      await advanceTopic();
       story=await Story.create({...storyData,seriesId:series._id,episodeNumber,qa,youtubeOptimization,channelProfile});
       video=await Video.create({storyId:story._id,seriesId:series._id,title:story.title,status:'ASSETS_GENERATING',qa,statusHistory:[{status:'ASSETS_GENERATING',message:'Video created; media generation started.',attempt:0,source:'VIDEO'}]});
       await GenerationJob.findByIdAndUpdate(jobId,{$set:{videoId:video._id}});

@@ -25,6 +25,8 @@ const schema = new mongoose.Schema({
   contentStrategy: { type: mongoose.Schema.Types.Mixed, default: null },
   topicIdeas: { type: [String], default: [] },
   topicCursor: { type: Number, default: 0 },
+  // A queued topic whose script failed once is kept for one more try ({cursor, fails, reason, at}).
+  topicRetry: { type: mongoose.Schema.Types.Mixed, default: null },
   // Deleted profiles that still have videos are archived (hidden), so older
   // videos can still be continued, re-rendered and regenerated.
   archived: { type: Boolean, default: false },

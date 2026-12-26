@@ -35,8 +35,8 @@ export class OpenAIProvider {
   const result=await openai('responses',{model:this.model,temperature:this.temperature,max_output_tokens:this.maxOutputTokens,input:[{role:'user',content:prompt}]},'story generation');
   return parseJson(result.output_text||'');
  }
- async qualityCheck({story,series,channelProfile={}}){
-  const result=await openai('responses',{model:this.model,input:[{role:'user',content:`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()} Return ONLY JSON: {"pass":boolean,"score":number,"notes":string[]}.`}]},'quality check');
+ async qualityCheck({story,series,channelProfile={},focus=''}){
+  const result=await openai('responses',{model:this.model,input:[{role:'user',content:`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return ONLY JSON: {"pass":boolean,"score":number,"notes":string[]}.`}]},'quality check');
   return parseJson(result.output_text||'');
  }
 }

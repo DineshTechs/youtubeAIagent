@@ -102,8 +102,8 @@ export class GeminiProvider {
    throw new Error(`Gemini picture check failed: ${deadline.timedOut()?'no answer after 60 seconds':(e?.message||e)}`);
   }finally{deadline.clear();}
  }
- async qualityCheck({story,series,channelProfile={}}){
-  const prompt=`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()} Return only JSON matching the schema.`;
+ async qualityCheck({story,series,channelProfile={},focus=''}){
+  const prompt=`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return only JSON matching the schema.`;
   return this.generateJson(prompt,qaSchema,'quality check',700);
  }
  async testConnection(){const r=await this.ai.models.generateContent({model:this.model,contents:'Return only JSON: {"ok":true}.',config:{responseMimeType:'application/json',thinkingConfig:{thinkingLevel:'low'},maxOutputTokens:50}});return parseJson(r?.text||'','connection test');}

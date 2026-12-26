@@ -251,9 +251,9 @@ export class OpenAICompatibleProvider {
     throw new Error(`${label} returned a script with no scenes (answer began: ${began})`);
   }
 
-  async qualityCheck({ story, series, channelProfile={} }) {
+  async qualityCheck({ story, series, channelProfile={}, focus='' }) {
     const compactStory={title:story?.title,topic:story?.topic,hook:story?.hook,scenes:Array.isArray(story?.scenes)?story.scenes.map(s=>({sceneNumber:s.sceneNumber,narration:s.narration,onScreenText:s.onScreenText,visualPrompt:s.visualPrompt})):[]};
-    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. ${storyChecklist()} Return ONLY JSON: {"pass":true,"score":100,"notes":[]}. Keep notes short (max 5). STORY: ${JSON.stringify(compactStory)}`;
+    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return ONLY JSON: {"pass":true,"score":100,"notes":[]}. Keep notes short (max 5). STORY: ${JSON.stringify(compactStory)}`;
     return requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} quality check`,temperature:Math.min(this.temperature,0.3),maxOutputTokens:Math.min(this.maxOutputTokens||600,600)});
   }
 

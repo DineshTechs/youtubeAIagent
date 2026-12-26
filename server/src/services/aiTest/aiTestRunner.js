@@ -16,7 +16,7 @@ import {aiEvents, progressScope, stopScope} from '../ai/aiEvents.js';
 import {tokenLine} from '../ai/tokenUsage.js';
 import {scriptShape, expectedWords, scriptJunk} from '../../utils/scriptShape.js';
 import {retentionPlan, nextPart} from '../../utils/retention.js';
-import {chooseHook, applyOpeningHook} from '../../utils/openingRetention.js';
+import {chooseHook, applyOpeningHook, hookRepeatsLater, mentionsHookRepeat, FLOW_RECHECK} from '../../utils/openingRetention.js';
 import {ensureClosingLine, charactersForScene} from '../../utils/characterRules.js';
 import {cleanSearchPhrase, ensurePhraseInTitle} from '../../utils/searchTitle.js';
 import {buildVisualDirectorInstruction, normalizeVisualPlan, castForScene} from '../../utils/visualPlan.js';
@@ -124,10 +124,19 @@ export function createAiTestRunner(deps) {
       });
       if (skills?.applied?.title) story.title = skills.applied.title;
     } else item.stages.push({name: 'YouTube Skills (11)', status: 'skipped', ms: 0, detail: quick ? 'Not needed for a picture test.' : 'Turned off for this test (they change only the title and hook, and take a few minutes).'});
+    // The opening as the script AI wrote it (mirrors the worker: put back when a swapped-in hook is said twice).
+    const beforeHook = {hook: story.hook, script: story.script, scene1: story.scenes?.[0]?.narration};
+    const originalHook = String(story.hook || '').trim();
+    const putBackOpening = () => { story.hook = beforeHook.hook; story.script = beforeHook.script; if (story.scenes?.[0]) story.scenes[0].narration = beforeHook.scene1; return applyOpeningHook(story, language); };
     const hook = await stage(run, item, 'Opening hook', async s => {
       const choice = chooseHook({original: String(story.hook || '').trim(), optimized: String(skills?.applied?.hook || '').trim(), alternatives: (skills?.script?.hooks || []).slice(0, 5), story, language, avoidOverused: engStory.strongHook});
       story.hook = choice.hook;
-      const r = applyOpeningHook(story, language);
+      let r = applyOpeningHook(story, language);
+      if (choice.source !== 'story' && r.inserted && hookRepeatsLater(story.hook, story.scenes)) {
+        r = putBackOpening();
+        s.detail = `The YouTube-skill hook “${clip(choice.hook, 120)}” is already said later in the script, so the script's own opening is kept (not heard twice).`;
+        return {...choice, hook: story.hook, source: 'story'};
+      }
       s.detail = `“${clip(choice.hook, 160)}” (${words(choice.hook)} words; ${choice.source === 'optimized' ? 'YouTube-skill hook' : choice.source === 'alternative' ? 'best-scoring alternative' : "the script's own hook"}). ${r.applied ? (r.inserted ? 'Added to the start of scene 1.' : 'Scene 1 already says it.') : `Not added: ${r.reason}`}`;
       if (words(choice.hook) > 12) s.status = 'warning';
       return choice;
@@ -143,7 +152,17 @@ export function createAiTestRunner(deps) {
     let qa = null;
     if (!quick) {
       qa = await stage(run, item, 'Quality check', async s => {
-        const out = await provider.qualityCheck({story, series, channelProfile: profile});
+        let out = await provider.qualityCheck({story, series, channelProfile: profile});
+        const changed = String(story.hook || '').trim() !== originalHook || story.scenes?.[0]?.narration !== beforeHook.scene1;
+        const scene1Before = story.scenes?.[0]?.narration;
+        if (!out?.pass && mentionsHookRepeat(out?.notes) && changed) { putBackOpening(); ensureClosingLine(story, channelProfile.characters); }
+        if (!out?.pass && mentionsHookRepeat(out?.notes) && story.scenes?.[0]?.narration !== scene1Before) {
+          const first = out;
+          out = await provider.qualityCheck({story, series, channelProfile: profile, focus: FLOW_RECHECK});
+          s.status = out?.pass ? 'done' : 'warning';
+          s.detail = `First check failed (score ${first?.score ?? 'n/a'}: ${(first?.notes || []).map(n => clip(n, 120)).join(' · ')}). The repeated hook was removed (scene 1 put back as the script wrote it) and the script was checked again, including its flow: ${out?.pass ? 'passed' : 'failed — a real video would throw this script away and write a new one'} (score ${out?.score ?? 'n/a'}).${(out?.notes || []).length ? ` ${(out.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
+          return out;
+        }
         s.status = out?.pass ? 'done' : 'warning';
         s.detail = `${out?.pass ? 'Passed' : 'Failed: a real video would throw this script away and write a new one'} (score ${out?.score ?? 'n/a'}).${(out?.notes || []).length ? ` ${(out.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
         return out;

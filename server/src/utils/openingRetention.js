@@ -206,3 +206,21 @@ export function removeRepeatedOpening(text) {
   }
   return {text: removed ? parts.join(' ') : original, removed};
 }
+
+// ---- A swapped-in hook that is said twice ------------------------------------
+// 26 Dec 2026: the YouTube-skill hook was put in front of scene 1, but a later line
+// already said the same thing, and the quality check failed the script ("Hook phrase
+// repeated in narration; Opening hook repeats later line").
+// True when the hook is said again anywhere after the first sentence of scene 1.
+export function hookRepeatsLater(hook, scenes = []) {
+  const all = scenes.flatMap(s => splitSentences(s?.narration).map(x => x.trim()).filter(Boolean));
+  return all.slice(1).some(s => restatesHook(hook, s));
+}
+// True when the quality check says the hook is said twice. The app then puts back the
+// script's own opening and checks again; the recheck decides about any other notes.
+const HOOK_WORD = /\b(hook|opening|opener|first line)\b|हुक|शुरुआत|पहली पंक्ति/i;
+const REPEAT_WORD = /repeat|twice|duplicat|redundan|again|same line|restat|दोहरा|दोबारा|दो बार/i;
+export function mentionsHookRepeat(notes = []) {
+  return (Array.isArray(notes) ? notes : [notes]).some(n => HOOK_WORD.test(String(n || '')) && REPEAT_WORD.test(String(n || '')));
+}
+export const FLOW_RECHECK = 'The app just removed a repeated opening hook and put scene 1 back as the script first had it. Check carefully that the script still flows: scene 1 opens with a clear hook, each scene leads naturally into the next, nothing is missing or abrupt, and no line or idea is said twice. If the flow is broken, set pass to false and say where.';
