@@ -1,6 +1,7 @@
 @echo off
 rem Pushes all changes to GitHub without asking anything.
-rem Run by Windows every 15 minutes (see setup-auto-push.bat), or double-click it.
+rem Double-click it (Claude runs it after writing files to this PC).
+rem First catches up with commits Claude pushed from its cloud copy (see auto-pull.bat).
 rem "auto-push.bat quiet" (used by the scheduled task): never waits for a key press.
 rem Same safety checks as push-to-github.bat. The result is written to auto-push.log.
 rem Commit message: first line of .claude-commit-msg.txt if present (the file is then deleted),
@@ -14,6 +15,14 @@ set "LOG=%~dp0auto-push.log"
 
 where git >nul 2>nul || (> "%LOG%" echo [ERROR] Git is not installed or not on PATH. & goto :fail)
 for /f %%B in ('git branch --show-current') do set "BRANCH=%%B"
+
+rem Commits Claude pushed from its cloud copy come first, so this PC never pushes over them.
+git fetch -q origin %BRANCH% 2>nul
+set "BEHIND=0"
+for /f %%N in ('git rev-list --count HEAD..@{u} 2^>nul') do set "BEHIND=%%N"
+if not "!BEHIND!"=="0" (
+  git pull -q --ff-only origin %BRANCH% > "%TEMP%\yta-pull.txt" 2>&1 || (> "%LOG%" echo [ERROR] This PC is !BEHIND! commits behind GitHub and could not catch up. Nothing was pushed: & type "%TEMP%\yta-pull.txt" >> "%LOG%" & goto :fail)
+)
 
 rem Nothing changed and nothing waiting to be pushed: stop here (keeps the last log).
 git add -A
