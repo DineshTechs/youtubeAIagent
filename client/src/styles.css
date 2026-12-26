@@ -496,3 +496,32 @@ input[type=color]{width:46px;height:38px;padding:2px;flex:0 0 auto;cursor:pointe
 .autoDelete{margin-left:8px;color:var(--muted);white-space:nowrap}
 .detailMeta .autoDelete{margin-left:0}
 .autoDelete.soon{color:var(--warn);font-weight:600}
+
+/* Test AI tab (26 Dec 2026) */
+.aiTest .aiTestWide{grid-column:1/-1}
+.aiTestStages{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.aiTestStage{display:grid;grid-template-columns:22px 1fr;gap:8px;align-items:start}
+.aiTestStage p{margin:2px 0 0;font-size:13px;color:var(--muted);word-break:break-word}
+.aiTestMark{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--surface3);color:var(--muted)}
+.aiTestStage.done .aiTestMark{background:var(--goodSoft);color:var(--good)}
+.aiTestStage.warning .aiTestMark{background:var(--warnSoft);color:var(--warn)}
+.aiTestStage.failed .aiTestMark{background:var(--badSoft);color:var(--bad)}
+.aiTestStage.running .aiTestMark{background:var(--accentSoft);color:var(--text)}
+.aiTestOutput{margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+.aiTestOutput h4{margin:0;font-size:16px}
+.aiTestFacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.aiTestNotes li{font-size:13px}
+.aiTestScenes{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.aiTestScenes li{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.aiTestScenes p{margin:6px 0;font-size:15px;line-height:1.7}
+.aiTestPictures{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.aiTestPictures figure{margin:0;display:grid;gap:6px;align-content:start}
+.aiTestPictures img{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:var(--bg)}
+.aiTestPictures figcaption{display:grid;gap:3px;font-size:12.5px}
+.aiTestPictures figcaption b{display:inline-flex;gap:6px;align-items:center}
+.aiTestRemade{display:grid;gap:4px}
+.aiTestNoPic{aspect-ratio:9/16;display:grid;place-items:center;border:1px dashed var(--border2);border-radius:10px;color:var(--faint)}
+.aiTestAudio{width:100%;max-width:520px}
+.aiTestRecent{width:auto;min-width:220px}
+@media (max-width:720px){.aiTestFacts{grid-template-columns:1fr}}
+.aiTestPictures figcaption .pill{justify-self:start}

@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {redactDeep,redactText,safeFileStem} from './redact.js';
+import AiTest from './AiTest.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
 const DEV_UI=typeof window!=='undefined'&&/^517\d$/.test(window.location.port||'');
@@ -324,6 +325,7 @@ const NAV=[
   ['create','Create','Generate a video from a saved profile'],
   ['videos','Videos','Review, approve and manage videos'],
   ['profiles','Channel Profiles','Who each channel is for and how it sounds'],
+  ['test','Test AI','Try the script, picture and voice AIs'],
   ['analytics','Analytics','Production overview'],
   ['settings','Settings','Providers, output, quality and storage']
 ];
@@ -331,6 +333,7 @@ const NAV_ICONS={
   create:'M12 5v14M5 12h14',
   videos:'M4 6h11v12H4zM15 10l5-3v10l-5-3',
   profiles:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
+  test:'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9',
   analytics:'M5 19V11M12 19V5M19 19v-6',
   settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.4-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L5.8 7.3 4 7l-1 3 2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z'
 };
@@ -1168,6 +1171,7 @@ function App(){
      </div>
    </div>}
 
+   {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
    {tab==='analytics'&&<div className="stack">
      <ChannelStats apiJson={apiJson} seriesList={seriesList}/>
      <div className="statGrid wide">{statCard('Total videos','ALL')}{statCard('Active jobs','RUNNING')}{statCard('Awaiting approval','AWAITING_APPROVAL','accent')}{statCard('Published','PUBLISHED','good')}{statCard('Failed','FAILED','bad')}{statCard('Cancelled','CANCELLED')}</div>

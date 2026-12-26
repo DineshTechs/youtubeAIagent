@@ -122,7 +122,8 @@ async function runJob(job){
   const jobId=job._id;
   currentJobId=jobId;
   // AI provider waits/retries go into this job's log, so the app shows what is happening.
-  const onAiProgress=e=>{GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
+  // Messages from a Test tab run (they carry a testId) are not part of this job.
+  const onAiProgress=e=>{if(e?.testId)return;GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
   aiEvents.on('progress',onAiProgress);
   const attempt=Number(job.retryCount||0);
   let video=null;

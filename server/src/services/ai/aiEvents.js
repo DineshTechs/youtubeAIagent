@@ -3,7 +3,10 @@
 import {EventEmitter} from 'node:events';
 export const aiEvents = new EventEmitter();
 aiEvents.setMaxListeners(20);
-export function aiProgress(message, extra = {}) { aiEvents.emit('progress', {message: String(message || ''), at: new Date(), ...extra}); }
+import {AsyncLocalStorage as ProgressStore} from 'node:async_hooks';
+// Test tab runs set a testId here, so their messages go to the test and not to a real job's log.
+export const progressScope = new ProgressStore();
+export function aiProgress(message, extra = {}) { const testId = progressScope.getStore(); aiEvents.emit('progress', {message: String(message || ''), at: new Date(), ...(testId ? {testId} : {}), ...extra}); }
 
 // Stop support: the worker runs each job inside stopScope with a function that says
 // whether the user pressed Stop. AI calls check it so Stop works in the middle of a

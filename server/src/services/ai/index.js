@@ -437,6 +437,23 @@ function mediaPriorityOf(settings, type) {
   const fallbackEnabled = (type === 'image' ? media.imageFallbackEnabled : media.ttsFallbackEnabled) !== false;
   return { order, fallbackEnabled, chain: chainFor({ order, fallbackEnabled, configured: p => providers[p]?.configured }), providers };
 }
+// Test tab (26 Dec 2026): one script AI on its own, wrapped like the normal chain so
+// progress messages and Stop work the same way.
+export async function getTextProviderOnly(id) {
+  const settings = await getGlobalSettings();
+  const meta = providerMeta(settings);
+  if (!meta[id] || id === 'mock') throw Object.assign(new Error(`Unknown script AI: ${id}`), { status: 400 });
+  if (!meta[id].configured) throw Object.assign(new Error(`${meta[id].name} has no API key yet. Add it in Settings → AI providers.`), { status: 400 });
+  return createFallbackProvider([{ id, name: meta[id].name, make: () => makeTextProvider(id, settings) }]);
+}
+// What the Test tab offers: each kind's providers (name, set up or not) and the order a real video uses.
+export async function aiTestOptions() {
+  const settings = await getGlobalSettings();
+  const { order, fallbackEnabled, meta } = priorityOf(settings);
+  const textChain = chainFor({ order, fallbackEnabled, configured: p => meta[p]?.configured });
+  const media = type => { const p = mediaPriorityOf(settings, type); return { order: p.chain, providers: Object.entries(p.providers).filter(([id]) => id !== 'mock').map(([id, v]) => ({ id, name: v.name || id, configured: Boolean(v.configured) })) }; };
+  return { text: { order: textChain, providers: PROVIDERS.filter(p => p !== 'mock').map(id => ({ id, name: meta[id]?.name || id, configured: Boolean(meta[id]?.configured) })) }, image: media('image'), tts: media('tts') };
+}
 // Providers a job tries, in order (first = main).
 export async function mediaChain(type) {
   const p = mediaPriorityOf(await getGlobalSettings(), type);
