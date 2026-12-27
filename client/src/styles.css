@@ -533,3 +533,8 @@ input[type=color]{width:46px;height:38px;padding:2px;flex:0 0 auto;cursor:pointe
 .aiUsageTable .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .aiTestTokens{display:block;margin-top:2px}
 @media (max-width:720px){.aiUsageTotals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Video details → AI use (27 Dec 2026) */
+.videoAiUsage{margin-bottom:18px}
+.videoAiUsage .aiUsageTotals{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.videoAiUsage .tableWrap{margin-top:8px}

@@ -5,7 +5,7 @@
 //   scope: (chatId) => [{id,name,scheduleTime}] profiles on this bot that allow commands from this chat
 import {randomBytes} from 'node:crypto';
 import {parseWhen,formatWhen} from '../autopilot/publishSlots.js';
-import {esc,parseTimeInput,timeLabel,REPORT_TIME} from './telegramFormat.js';
+import {esc,parseTimeInput,timeLabel,REPORT_TIME,usageHtml} from './telegramFormat.js';
 import {retryableRuns} from '../autopilot/autopilotRules.js';
 
 const STATUS={QUEUED:'Queued',PLANNED:'Planned',SCRIPT_GENERATED:'Script ready',SCRIPT_QA:'Script QA',ASSETS_GENERATING:'Making images',VIDEO_RENDERING:'Rendering',VIDEO_QA:'Video QA',SCENE_REVIEW:'🎞 Scene review',AWAITING_APPROVAL:'⏳ Awaiting approval',APPROVED:'✅ Approved',UPLOADING:'Uploading',SCHEDULED:'🗓 Scheduled',PUBLISHED:'📺 Published',FAILED:'❌ Failed',CANCELLED:'⏹ Cancelled'};
@@ -66,6 +66,7 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
     const j=v.latestJob;if(j&&ACTIVE.has(j.status))lines.push(`Progress: ${j.progress||0}% · ${esc(String(j.step||j.status).replace(/_/g,' ').toLowerCase())}`);
     if(v.youtubeVideoId)lines.push(`https://youtu.be/${v.youtubeVideoId}`);
     if(v.scheduledAt&&v.status==='SCHEDULED')lines.push(`Goes public: ${new Date(v.scheduledAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})}`);
+    if(v.aiUsage?.totals?.calls)lines.push(usageHtml(v.aiUsage.totals));
     if(v.error)lines.push(`<i>${esc(short(v.error,300))}</i>`);
     return lines.join('\n');
   }

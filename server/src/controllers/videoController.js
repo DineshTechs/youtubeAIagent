@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import {videoUsage} from '../services/ai/usageLog.js';
 import Video from '../models/Video.js';
 import Story from '../models/Story.js';
 import Series from '../models/Series.js';
@@ -44,7 +45,8 @@ export async function getVideo(req,res,next){try{
   // Per-scene narration audio (used by the Telegram bot's "Hear narration").
   const audioDir=path.resolve('storage','videos',String(v._id),'scene-narration');
   const sceneAudioFiles=(await fs.readdir(audioDir).catch(()=>[])).filter(f=>/^scene-\d+\.mp3$/.test(f)).sort().map(f=>path.join(audioDir,f));
-  res.json({...data,autoDeleteAt:autoDeleteAt(data,await retentionPolicy()),profile:withProfile.profile,sceneAssets,sceneAudioFiles,latestJob:jobs[0]||null,jobs});
+  const aiUsage=await videoUsage(v._id,{GenerationJob}).catch(()=>null);
+  res.json({...data,autoDeleteAt:autoDeleteAt(data,await retentionPolicy()),profile:withProfile.profile,sceneAssets,sceneAudioFiles,latestJob:jobs[0]||null,jobs,aiUsage});
 }catch(e){next(e);}}
 
 // Skip / un-skip: a skipped video stays as it is (you can still open, fix or approve it),

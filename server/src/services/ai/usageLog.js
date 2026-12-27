@@ -3,6 +3,7 @@
 import mongoose from 'mongoose';
 import AiUsage from '../../models/AiUsage.js';
 import {aiEvents} from './aiEvents.js';
+import {videoUsageFrom} from '../../utils/videoUsage.js';
 
 let started = false;
 export function startUsageLog() {
@@ -39,4 +40,18 @@ export async function usageSummary({days = 7} = {}) {
     byVideo: byJob.map(r => ({jobId: String(r._id), videoId: r.video?.[0]?._id ? String(r.video[0]._id) : null, title: r.video?.[0]?.title || r.job?.[0]?.payload?.topic || 'Video (no title yet)', last: r.last, ...tidy(r)})),
     tests: tidy(tests[0] || {})
   };
+}
+
+// One video's AI use (27 Dec 2026): every job that worked on it (first try, retries, scene
+// changes), by task and by AI. Older jobs without per-call rows fall back to the job totals.
+export async function videoUsage(videoId, {GenerationJob} = {}) {
+  const Job = GenerationJob || mongoose.model('GenerationJob');
+  const jobs = await Job.find({videoId}).select('tokenUsage').lean();
+  if (!jobs.length) return null;
+  const ids = jobs.map(j => j._id);
+  const [byTask, byProvider] = await Promise.all([
+    AiUsage.aggregate([{$match: {jobId: {$in: ids}}}, {$group: {_id: '$task', ...sums}}, {$sort: {neurons: -1, input: -1}}]),
+    AiUsage.aggregate([{$match: {jobId: {$in: ids}}}, {$group: {_id: {provider: '$provider', model: '$model'}, ...sums}}, {$sort: {input: -1, neurons: -1}}])
+  ]);
+  return videoUsageFrom({jobs, byTask, byProvider});
 }

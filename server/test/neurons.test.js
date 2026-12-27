@@ -52,3 +52,17 @@ test('video-ready message and daily report show tokens and neurons', () => {
   assert.match(r, /≈11,200<\/b> of 10,000 free neurons — ≈1,200 over, ≈\$0\.013/);
   assert.match(formatDailyReport({cfNeuronsToday: 2500}), /2,500<\/b> of 10,000 free neurons \(25%\)/);
 });
+
+import {videoUsageFrom} from '../src/utils/videoUsage.js';
+test('one video adds up every run, by task and by AI', () => {
+  const u = videoUsageFrom({jobs: [{tokenUsage: {calls: 9}}, {tokenUsage: {calls: 3}}],
+    byTask: [{_id: 'Pictures', calls: 10, neurons: 1563.4}, {_id: 'Script', calls: 2, input: 9000, output: 2500, thinking: 400}],
+    byProvider: [{_id: {provider: 'Groq', model: 'openai/gpt-oss-120b'}, calls: 2, input: 9000, output: 2500}, {_id: {provider: 'Cloudflare Workers AI', model: '@cf/black-forest-labs/flux-2-klein-4b'}, calls: 10, neurons: 1563.4}]});
+  assert.deepEqual(u.totals, {calls: 12, input: 9000, output: 2500, thinking: 400, neurons: 1563});
+  assert.equal(u.attempts, 2);
+  assert.deepEqual(u.byTask.map(r => r.task), ['Pictures', 'Script']);
+  assert.equal(u.byProvider[1].neurons, 1563);
+  // Older jobs: only the job totals.
+  assert.deepEqual(videoUsageFrom({jobs: [{tokenUsage: {calls: 4, input: 100, output: 50, neurons: 0}}]}).totals, {calls: 4, input: 100, output: 50, thinking: 0, neurons: 0});
+  assert.equal(videoUsageFrom({jobs: [{tokenUsage: {}}]}), null);
+});

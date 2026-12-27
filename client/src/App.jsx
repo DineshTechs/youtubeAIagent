@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {redactDeep,redactText,safeFileStem} from './redact.js';
 import AiTest from './AiTest.jsx';
-import AiUsageCard from './AiUsageCard.jsx';
+import AiUsageCard, {VideoAiUsage} from './AiUsageCard.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
 const DEV_UI=typeof window!=='undefined'&&/^517\d$/.test(window.location.port||'');
@@ -1375,6 +1375,7 @@ function App(){
     {detailTab==='overview'&&<div className="overviewGrid">
       <div className="playerWrap">{videoFileUrl(selected)?<video src={videoFileUrl(selected)} controls preload="metadata"/>:<div className="noVideo">No rendered video yet</div>}{videoFileUrl(selected)&&<a className="btnLink" href={videoFileUrl(selected)} target="_blank" rel="noreferrer">Open in new tab</a>}</div>
       <div className="stack">
+        <VideoAiUsage usage={selected.aiUsage}/>
         {(()=>{const history=(selected.statusHistory||[]).slice().sort((a,b)=>new Date(a.at||0)-new Date(b.at||0));const groups=history.reduce((m,x)=>{const k=Number(x.attempt||0);(m[k] ||= []).push(x);return m},{});return <><h4>Lifecycle history</h4><div className="historyGroups">{Object.entries(groups).sort(([a],[b])=>Number(b)-Number(a)).map(([attempt,items])=><div className="historyGroup" key={attempt}><div className="historyGroupTitle">Attempt #{Number(attempt)+1}</div><div className="history">{items.slice().reverse().map((x,i)=><div key={i}><b>{label(x.status)}</b><span>{x.message||''}</span><small>{x.at?new Date(x.at).toLocaleString():''}</small></div>)}</div></div>)}</div><h4>Generation attempts</h4><div className="history">{(selected.jobs||[]).map((j,i)=><div key={i}><b>Attempt #{(j.retryCount||0)+1} · {j.status} · {j.progress||0}%</b><span>{label(j.step)}{j.error?` · ${j.error}`:''}</span><small>{j.startedAt?new Date(j.startedAt).toLocaleString():new Date(j.createdAt).toLocaleString()}</small></div>)}</div></>})()}
       </div>
     </div>}
