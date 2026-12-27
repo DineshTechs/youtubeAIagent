@@ -75,7 +75,7 @@ export const env = {
   cloudflareAccountId,
   cloudflareApiToken,
   cloudflareToken: cloudflareApiToken,
-  cloudflareImageModel: process.env.CLOUDFLARE_IMAGE_MODEL || '@cf/black-forest-labs/flux-1-schnell',
+  cloudflareImageModel: process.env.CLOUDFLARE_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein-4b',
 
   // TTS provider settings.
   ttsProvider: process.env.TTS_PROVIDER || 'groq',

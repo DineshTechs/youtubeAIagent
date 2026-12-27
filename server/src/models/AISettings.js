@@ -21,7 +21,7 @@ const schema = new mongoose.Schema({
     imageModels: {
       gemini: { type: String, default: 'gemini-nano-banana-2.1' },
       openai: { type: String, default: 'gpt-image-2' },
-      cloudflare: { type: String, default: '@cf/black-forest-labs/flux-1-schnell' },
+      cloudflare: { type: String, default: '@cf/black-forest-labs/flux-2-klein-4b' },
       pollinations: { type: String, default: 'google/gemini-nano-banana-2.1' }
     },
     imageSizes: {
@@ -33,6 +33,7 @@ const schema = new mongoose.Schema({
     imageSize: { type: String, default: '1K' },
     imageAspectRatio: { type: String, default: '9:16' },
     imageQuality: { type: String, enum: ['standard', 'high'], default: 'high' },
+    cloudflareFlux2Moved: { type: Boolean, default: false },
     ttsProvider: { type: String, enum: ['groq', 'openai', 'gemini', 'azure', 'google', 'elevenlabs', 'aiawaaz', 'mock'], default: 'groq' },
     ttsModels: {
       groq: { type: String, default: 'canopylabs/orpheus-v1-english' },

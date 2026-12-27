@@ -12,6 +12,7 @@ import { FREE_TTS_PROVIDERS, synthesizeFree } from './freeTts.js';
 import { mcpSynthesize } from './mcpTts.js';
 import { languageCode } from '../uploadSettings.js';
 import { fitPromptToProvider } from '../../utils/imagePrompt.js';
+import { KLEIN_4B, SCHNELL, isFlux2, flux2Size, tryBackupModel, splitImageTarget } from '../../utils/cloudflareImage.js';
 
 // Use the same deterministic FFmpeg resolution as the video renderer.
 // Do not rely on a system PATH entry on Windows.
@@ -38,7 +39,7 @@ async function openaiCall(pathname, body) {
 }
 
 function cloudflareModel(model) {
-  const raw = String(model || env.cloudflareImageModel || '@cf/black-forest-labs/flux-1-schnell').trim();
+  const raw = String(model || env.cloudflareImageModel || KLEIN_4B).trim();
   if (raw.startsWith('https://api.cloudflare.com/client/v4/accounts/')) return raw;
   let m = raw.replace(/^@cf\//, '').replace(/^cf\//, '');
   if (m === 'flux-1-schnell') m = 'black-forest-labs/flux-1-schnell';
@@ -138,19 +139,40 @@ async function pollinationsImage(prompt, outFile, options = {}) {
   return outFile;
 }
 
-async function cloudflareImage(prompt, outFile) {
+async function cloudflareImage(prompt, outFile, options = {}) {
   if (!env.cloudflareAccountId || !env.cloudflareApiToken) {
     throw new Error('Cloudflare Workers AI is selected but CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN is not configured.');
   }
   const settings = await getMediaSettings();
   const model = cloudflareModel(settings.imageModel || env.cloudflareImageModel);
+  try {
+    return await cloudflareRun(model, prompt, outFile, options);
+  } catch (e) {
+    // FLUX.2 failed for a model reason: FLUX.1 schnell is the backup (27 Dec 2026).
+    if (!isFlux2(model) || !tryBackupModel(e.status) || mediaOverride.getStore()?.imageModelOverride) throw e;
+    aiProgress(`Cloudflare ${model.split('/').pop()} failed (${String(e.message).replace(/\s+/g, ' ').slice(0, 120)}). Trying FLUX.1 schnell.`, {provider: 'cloudflare', level: 'warning'});
+    return cloudflareRun(SCHNELL, prompt, outFile, options);
+  }
+}
+
+async function cloudflareRun(model, prompt, outFile, options = {}) {
   const url = model.startsWith('https://') ? model : `https://api.cloudflare.com/client/v4/accounts/${env.cloudflareAccountId}/ai/run/${model}`;
-  const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${env.cloudflareApiToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: fitPromptToProvider(prompt, 'cloudflare'), steps: 8 }) });
+  const text = fitPromptToProvider(prompt, 'cloudflare');
+  let init;
+  if (isFlux2(model)) {
+    const {width, height} = flux2Size(options.aspectRatio || (await getMediaSettings()).imageAspectRatio || '9:16');
+    const form = new FormData();
+    form.append('prompt', text); form.append('width', String(width)); form.append('height', String(height));
+    init = { method: 'POST', headers: { Authorization: `Bearer ${env.cloudflareApiToken}` }, body: form };
+  } else {
+    init = { method: 'POST', headers: { Authorization: `Bearer ${env.cloudflareApiToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, steps: 8 }) };
+  }
+  const r = await fetch(url, init);
   const contentType = r.headers.get('content-type') || '';
-  if (!r.ok) throw new Error(`Cloudflare Workers AI image generation failed (${r.status}) [model=${model}]: ${(await r.text()).slice(0, 1000)}`);
+  if (!r.ok) throw Object.assign(new Error(`Cloudflare Workers AI image generation failed (${r.status}) [model=${model}]: ${(await r.text()).slice(0, 1000)}`), {status: r.status});
   if (contentType.includes('application/json')) {
     const result = await r.json();
-    const b64 = result?.result?.image || result?.result?.b64_json;
+    const b64 = result?.result?.image || result?.result?.b64_json || result?.image;
     if (!b64) throw new Error(`Cloudflare returned JSON without image data [model=${model}].`);
     await fs.writeFile(outFile, Buffer.from(b64, 'base64'));
   } else {
@@ -165,14 +187,16 @@ async function cloudflareImage(prompt, outFile) {
 let lastImage = '';
 export const lastImageProvider = () => lastImage;
 export async function generateImage(prompt, outFile, requestedProvider = null, options = {}) {
-  const chain = requestedProvider ? [{ id: requestedProvider, name: requestedProvider }] : await mediaChain('image');
+  // "cloudflare@flux-1-schnell" (Test tab): Cloudflare with that model.
+  const target = splitImageTarget(requestedProvider);
+  const chain = requestedProvider ? [{ id: target.provider, name: requestedProvider, model: target.model }] : await mediaChain('image');
   if (!chain.length) throw new Error('No image provider is set up. Add one in Settings → Images.');
   const failures = [];
   for (let i = 0; i < chain.length; i++) {
-    const { id, name } = chain[i];
+    const { id, name, model } = chain[i];
     try {
-      const out = await mediaOverride.run({ ...(mediaOverride.getStore() || {}), imageProvider: id }, () => generateImageWith(prompt, outFile, options));
-      lastImage = id;
+      const out = await mediaOverride.run({ ...(mediaOverride.getStore() || {}), imageProvider: id, ...(model ? { imageModelOverride: model } : {}) }, () => generateImageWith(prompt, outFile, options));
+      lastImage = model ? name : id;
       if (i > 0) aiProgress(`Image made by ${name} (backup provider #${i + 1}).`, { provider: id });
       return out;
     } catch (e) {
@@ -192,7 +216,7 @@ async function generateImageWith(prompt, outFile, options = {}) {
     return generateMockImage(prompt, outFile);
   }
   if (imageProvider === 'gemini') return geminiImage(prompt, outFile, options);
-  if (imageProvider === 'cloudflare') return cloudflareImage(prompt, outFile);
+  if (imageProvider === 'cloudflare') return cloudflareImage(prompt, outFile, options);
   if (imageProvider === 'pollinations') return pollinationsImage(prompt, outFile, options);
   if (imageProvider !== 'openai') throw new Error(`Unsupported image provider: ${imageProvider}`);
   const result = await openaiCall('images/generations', { model: settings.imageModel || env.imageModel, prompt, size: options.openaiSize || settings.imageSizes?.openai || settings.imageSize || env.imageSize || '1024x1536', n: 1, output_format: 'png' });

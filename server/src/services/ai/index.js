@@ -1,4 +1,5 @@
 import { audioSample } from '../../utils/audioSample.js';
+import { KLEIN_4B, cloudflareVariants, modelName } from '../../utils/cloudflareImage.js';
 import { env } from '../../config/env.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import AISettings from '../../models/AISettings.js';
@@ -161,6 +162,8 @@ async function getGlobalSettings() {
     if (!settings.text?.models?.openai) { patch['text.models.openai'] = d.text.models.openai; changed = true; }
     for (const p of COMPATIBLE_PROVIDERS) if (!settings.text?.models?.[p]) { patch[`text.models.${p}`] = d.text.models[p]; changed = true; }
     for (const [k,v] of Object.entries(d.media.imageModels)) if (!settings.media?.imageModels?.[k]) { patch[`media.imageModels.${k}`]=v; changed=true; }
+    // 27 Dec 2026: the old Cloudflare default (FLUX.1 schnell) moves once to FLUX.2 klein 4B; schnell stays as its backup.
+    if (!settings.media?.cloudflareFlux2Moved) { if (/flux-1-schnell/.test(String(settings.media?.imageModels?.cloudflare || ''))) patch['media.imageModels.cloudflare'] = KLEIN_4B; patch['media.cloudflareFlux2Moved'] = true; changed = true; }
     for (const [k,v] of Object.entries(d.media.ttsModels)) if (!settings.media?.ttsModels?.[k]) { patch[`media.ttsModels.${k}`]=v; changed=true; }
     for (const [k,v] of Object.entries(d.media.ttsVoices)) if (!settings.media?.ttsVoices?.[k]) { patch[`media.ttsVoices.${k}`]=v; changed=true; }
     if (settings.media?.imageSize == null) { patch['media.imageSize']=d.media.imageSize; changed=true; }
@@ -217,7 +220,7 @@ export async function getMediaSettings() {
   const media = { ...((typeof settings.toObject === 'function' ? settings.toObject().media : settings.media) || {}), ...(mediaOverride.getStore() || {}) };
   return {
     imageProvider: media.imageProvider || env.imageProvider || 'openai',
-    imageModel: media.imageModels?.[media.imageProvider] || defaults().media.imageModels.openai,
+    imageModel: media.imageModelOverride || media.imageModels?.[media.imageProvider] || defaults().media.imageModels.openai,
     imageModels: media.imageModels || defaults().media.imageModels,
     imageSize: media.imageSizes?.[media.imageProvider] || media.imageSize || defaults().media.imageSizes[media.imageProvider] || '1K',
     imageSizes: media.imageSizes || defaults().media.imageSizes,
@@ -452,7 +455,14 @@ export async function aiTestOptions() {
   const { order, fallbackEnabled, meta } = priorityOf(settings);
   const textChain = chainFor({ order, fallbackEnabled, configured: p => meta[p]?.configured });
   const media = type => { const p = mediaPriorityOf(settings, type); return { order: p.chain, providers: Object.entries(p.providers).filter(([id]) => id !== 'mock').map(([id, v]) => ({ id, name: v.name || id, configured: Boolean(v.configured) })) }; };
-  return { text: { order: textChain, providers: PROVIDERS.filter(p => p !== 'mock').map(id => ({ id, name: meta[id]?.name || id, configured: Boolean(meta[id]?.configured) })) }, image: media('image'), tts: media('tts') };
+  return { text: { order: textChain, providers: PROVIDERS.filter(p => p !== 'mock').map(id => ({ id, name: meta[id]?.name || id, configured: Boolean(meta[id]?.configured) })) }, image: withCloudflareModels(media('image'), settings), tts: media('tts') };
+}
+function withCloudflareModels(image, settings) {
+  const cf = image.providers.find(p => p.id === 'cloudflare');
+  if (!cf) return image;
+  const current = settings.media?.imageModels?.cloudflare || KLEIN_4B;
+  cf.name = `${cf.name} · ${modelName(current)}`;
+  return { ...image, providers: [...image.providers, ...cloudflareVariants(current, cf.configured)] };
 }
 // Providers a job tries, in order (first = main).
 export async function mediaChain(type) {

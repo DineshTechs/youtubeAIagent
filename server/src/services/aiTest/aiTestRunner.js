@@ -234,7 +234,8 @@ export function createAiTestRunner(deps) {
     const media = await deps.mediaSettings();
     const aiMedia = await deps.aiSettings();
     const imageId = item.target.id === 'order' ? (await deps.mediaChain('image'))[0]?.id : item.target.id;
-    const promptStyle = promptStyleFor(imageId, media.imageModels?.[imageId] || media.imageModel);
+    const baseId = String(imageId || '').split('@')[0];
+    const promptStyle = promptStyleFor(baseId, media.imageModels?.[baseId] || media.imageModel);
     const count = Math.max(1, Math.min(3, Number(run.input.scenes) || 2));
     const pictures = [];
     let checkOff = false;
@@ -261,7 +262,7 @@ export function createAiTestRunner(deps) {
             pic.match = await checkScenePicture({file, scene, plan: planScene, cast, provider: checker, ffmpegPath: deps.ffmpegPath});
             if (!pic.match.ok) {
               const again = path.join(dirOf(run.id), `${item.key}-scene-${n}-remade.png`);
-              const retry = matchRetryPrompt(prompt, pic.match, {plan: planScene, maxChars: promptLimitFor(imageId) || 1850});
+              const retry = matchRetryPrompt(prompt, pic.match, {plan: planScene, maxChars: promptLimitFor(baseId) || 1850});
               await deps.generateImage(retry, again, item.target.id === 'order' ? null : item.target.id, opts);
               const second = await checkScenePicture({file: again, scene, plan: planScene, cast, provider: checker, ffmpegPath: deps.ffmpegPath});
               pic.remade = {file: path.basename(again), match: second, kept: second.score > pic.match.score};
