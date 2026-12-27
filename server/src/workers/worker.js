@@ -206,8 +206,16 @@ async function runJob(job){
         const target=job.payload?.durationSec||engStory.targetSeconds||55;
         const shape=scriptShape(storyData,{targetSeconds:target,language:channelProfile.language});
         if(!shape.ok){
-          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Script needs another pass (${shape.problems.join('; ')}). Writing it once more.`}}});
-          try{
+          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Script needs another pass (${shape.problems.join('; ')}). Fixing the same script first.`}}});
+          // 27 Dec 2026: expand / fix the SAME story first (keeps a good story, adds explanation);
+          // only if that does not help is a new script written, as before.
+          let fixedInPlace=false;
+          const rev=await reviseScript({provider:aiProvider,story:storyData,problems:shape.problems,language:channelProfile.language,maxSeconds:target});
+          if(rev.revised){
+            const shapeR=scriptShape(rev.story,{targetSeconds:target,language:channelProfile.language});
+            if(shapeR.problems.length<shape.problems.length+(shapeR.ok?1:0)){storyData=rev.story;fixedInPlace=true;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:shapeR.ok?'info':'warning',message:shapeR.ok?`Fixed the same script: fine now (${shapeR.words} words).`:`Fixed the same script; better but still: ${shapeR.problems.join('; ')}.`}}});}
+          }
+          if(!fixedInPlace)try{
             const again=await aiProvider.generateStory({series,channelProfile:{...channelProfile,scriptFeedback:shape.problems},characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:target,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description});
             const shape2=scriptShape(again,{targetSeconds:target,language:channelProfile.language});
             if(again?.scenes?.length&&shape2.problems.length<shape.problems.length+(shape2.ok?1:0)){storyData=again;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:shape2.ok?'info':'warning',message:shape2.ok?`Rewritten script is fine (${shape2.words} words).`:`Rewritten script is better but still: ${shape2.problems.join('; ')}.`}}});}

@@ -14,7 +14,7 @@ export function sceneCountFor(maxSeconds = 60) {
 
 export function sceneRule(maxSeconds = 60) {
   const {min, max} = sceneCountFor(maxSeconds);
-  return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene), so the picture changes often; ${NARRATION_RULE}; ${STORY_MUSTS}`;
+  return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene), so the picture changes often; ${STORY_SHAPE}; ${NARRATION_RULE}; ${STORY_MUSTS}`;
 }
 
 // 26 Dec 2026: a script came out as short notes ("वेतन ₹35,000.", "दूसरा दिन, भाई का नंबर भी
@@ -27,6 +27,10 @@ export const NARRATION_RULE = 'Narrate like a storyteller talking to one viewer,
 // what is wrong is saying it (or any line) again back-to-back.
 export const STORY_MUSTS = 'say the hook at the start of scene 1 and never repeat or reword it right after it (not in the next sentence or the next scene); bringing the hook back at the end as the moral of the story is good and allowed; state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; never say the same line or idea twice in a row';
 
+// 27 Dec 2026: stories jumped from what happened straight to the moral, with no explanation.
+// Every script now follows this shape, with a scene that explains WHY.
+export const STORY_SHAPE = 'tell it in this order: (1) the hook; (2) who the person is and their situation, with concrete details (a name, an amount, a place, the exact words someone said); (3) what happens and the turning point; (4) WHY it happens: one or two scenes that explain the human reason behind it (what people feel, fear or want, and why they act that way), so the viewer understands, not just hears; (5) the harsh truth in one plain sentence; (6) what the viewer should do about it, where the hook may come back as the moral';
+
 export const HOOK_RULE = 'a single hook of 3-9 spoken words (under 10 words, one sentence) that can be said within 3 seconds';
 
 // Added to every quality check prompt.
@@ -38,7 +42,8 @@ export function storyChecklist() {
     + '(d) the ending gives the viewer a practical takeaway; '
     + '(e) any saying, idiom, proverb or quote is explained with its correct, commonly accepted meaning and the story proves that meaning, never a bent or opposite one; '
     + '(f) nothing is repeated back-to-back: the hook or any sentence must not be said again in the very next sentence or the next scene (the hook coming back at the END as the moral of the story is good storytelling, not a repetition: never flag it); '
-    + '(g) the narration is told as connected spoken sentences that explain why things happen and how people feel, not as short notes or a list of facts. '
+    + '(g) the narration is told as connected spoken sentences that explain why things happen and how people feel, not as short notes or a list of facts; '
+    + '(h) the story explains WHY it happens (the human reason behind it). If (h) is weak, say which scene should explain more in "notes", but (h) alone does not fail the script. '
     + 'Set "pass" to false if (b), (d), (e), (f) or (g) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
     + 'Also set "pass" to false for clear grammar or wrong-word mistakes in the narration language, and quote them in "notes". '
     + QA_PASS_RULE;

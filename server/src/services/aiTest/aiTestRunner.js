@@ -105,6 +105,12 @@ export function createAiTestRunner(deps) {
       if (shape.ok) { s.detail = `Fine (${shape.words} words for at most ${seconds} seconds).`; return; }
       s.status = 'warning';
       s.detail = `Needed another pass: ${shape.problems.join('; ')}.`;
+      // Mirrors the worker (27 Dec 2026): fix / expand the same script first.
+      const rev = await reviseScript({provider, story, problems: shape.problems, language, maxSeconds: seconds});
+      if (rev.revised) {
+        const shapeR = scriptShape(rev.story, {targetSeconds: seconds, language});
+        if (shapeR.problems.length < shape.problems.length + (shapeR.ok ? 1 : 0)) { story = rev.story; s.detail += shapeR.ok ? ` Fixed the same script: fine now (${shapeR.words} words).` : ` Fixed the same script; better but still: ${shapeR.problems.join('; ')}.`; return; }
+      }
       const again = await provider.generateStory({...storyArgs, channelProfile: {...profile, scriptFeedback: shape.problems}});
       const shape2 = scriptShape(again, {targetSeconds: seconds, language});
       if (again?.scenes?.length && shape2.problems.length < shape.problems.length + (shape2.ok ? 1 : 0)) { story = again; s.detail += shape2.ok ? ` The rewrite is fine (${shape2.words} words).` : ` The rewrite is better but still: ${shape2.problems.join('; ')}.`; }

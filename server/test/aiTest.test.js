@@ -273,3 +273,24 @@ test('two fix rounds: a recheck that finds one more problem gets fixed too', asy
   assert.equal(run.items[0].output.qa.pass, true);
   await fs.rm(dir, {recursive: true, force: true});
 });
+
+// 27 Dec 2026: a too-short script is expanded (same story, more explanation), not replaced.
+test('a too-short script: the same story is expanded first, without writing a new one', async () => {
+  const dir = await tmp(); const fixes = []; let written = 0;
+  const full = story('रवि');
+  const shortStory = () => ({...full, scenes: full.scenes.map(s => ({...s, narration: s.narration.split(' ').slice(0, 10).join(' ') + '।'}))});
+  const deps = fakeDeps(dir, {storyFor: () => { written++; return shortStory(); }});
+  const base = deps.textProvider;
+  deps.textProvider = async id => {
+    const p = await base(id);
+    return {...p, generateJson: async (ins, input, label) => { if (label !== 'story generation revision') return p.generateJson ? p.generateJson(ins, input, label) : {}; fixes.push(input.problems.join(' ')); return {hook: input.hook, scenes: full.scenes.map(s => ({sceneNumber: s.sceneNumber, narration: s.narration}))}; }};
+  };
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order', skills: false})).id);
+  const len = run.items[0].stages.find(s => s.name === 'Length check');
+  assert.match(fixes[0], /too short for a 60-second video: tell the same story more fully and explain why things happen/);
+  assert.match(len.detail, /Fixed the same script: fine now/);
+  assert.equal(written, 1, 'no new story was written');
+  assert.ok(run.items[0].output.words > 100);
+  await fs.rm(dir, {recursive: true, force: true});
+});

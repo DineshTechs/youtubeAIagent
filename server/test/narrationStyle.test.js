@@ -55,3 +55,15 @@ test('a line said again right after is a problem; the hook coming back at the en
   assert.match(storyChecklist(), /PASS RULE: set "pass" to false ONLY for the failures named above/);
   assert.match(QA_PASS_RULE, /Do not fail a script for style preferences/);
 });
+
+// 27 Dec 2026: stories jumped from what happened to the moral; now they explain WHY, and use the room.
+import {lengthAim} from '../src/utils/scriptShape.js';
+test('every script follows a story shape with a scene that explains why, and aims for 70-90% of the limit', () => {
+  const r = sceneRule(90);
+  assert.match(r, /\(3\) what happens and the turning point; \(4\) WHY it happens/);
+  assert.match(r, /\(6\) what the viewer should do about it, where the hook may come back as the moral/);
+  assert.match(lengthAim(90, 'Hindi'), /aim for about 63-81 seconds \(about 145-186 spoken words\) and use that room to explain why things happen, never to repeat/);
+  assert.match(storyChecklist(), /\(h\) the story explains WHY it happens[\s\S]*\(h\) alone does not fail the script/);
+  const ravi = scriptShape(scenesOf(NOTES), {targetSeconds: 90, language: 'Hindi'});
+  assert.ok(ravi.problems.some(p => /only 112 spoken words, too short for a 90-second video/.test(p)), 'the 40-second Ravi script would now be expanded');
+});

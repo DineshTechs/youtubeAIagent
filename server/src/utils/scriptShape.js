@@ -17,11 +17,23 @@ export function expectedWords(targetSeconds = 45, language = 'English') {
 // as the idea needs. Only clearly too short (cannot explain anything: under ~30 s, or half
 // the limit for short limits) or clearly too long (over the limit by 15%) is sent back.
 // The app never shortens narration itself.
+// 27 Dec 2026 (user: "use your intelligence to make the script better"): scripts used about
+// 40 s of a 90 s limit and explained nothing. The limit is still a maximum, but a script now
+// aims for 70-90% of it and one under 60% is expanded (the same story, with more explanation).
+// The junk gate (far too short to be usable at all) is unchanged.
+export const AIM_SHARE = {low: 0.7, high: 0.9, min: 0.6};
 export function lengthLimits(maxSeconds = 45, language = 'English') {
   const max = Number(maxSeconds || 45);
   const maxWords = expectedWords(max, language);
-  const minWords = expectedWords(Math.min(30, max * 0.5), language);
-  return {maxSeconds: max, maxWords, minWords, overWords: Math.round(maxWords * 1.15), junkWords: Math.round(minWords * 0.5)};
+  const minWords = expectedWords(max * AIM_SHARE.min, language);
+  const floorWords = expectedWords(Math.min(30, max * 0.5), language);
+  return {maxSeconds: max, maxWords, minWords, overWords: Math.round(maxWords * 1.15), junkWords: Math.round(floorWords * 0.5),
+    aimSeconds: [Math.round(max * AIM_SHARE.low), Math.round(max * AIM_SHARE.high)], aimWords: [expectedWords(max * AIM_SHARE.low, language), expectedWords(max * AIM_SHARE.high, language)]};
+}
+// Said to every script AI instead of "a limit, not a target".
+export function lengthAim(maxSeconds = 60, language = 'English') {
+  const l = lengthLimits(maxSeconds, language);
+  return `a limit, not a target to fill with padding: aim for about ${l.aimSeconds[0]}-${l.aimSeconds[1]} seconds (about ${l.aimWords[0]}-${l.aimWords[1]} spoken words) and use that room to explain why things happen, never to repeat`;
 }
 
 export function scriptShape(story, {targetSeconds = 45, language = 'English'} = {}) {
@@ -32,7 +44,7 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
   const total = counts.reduce((a, b) => a + b, 0);
   const limits = lengthLimits(targetSeconds, language);
   const expected = limits.maxWords;
-  if (total < limits.minWords) problems.push(`only ${total} spoken words, too few to explain the idea (at least about ${limits.minWords})`);
+  if (total < limits.minWords) problems.push(`only ${total} spoken words, too short for a ${limits.maxSeconds}-second video: tell the same story more fully and explain why things happen (aim for about ${limits.aimWords[0]}-${limits.aimWords[1]} words, at least ${limits.minWords})`);
   if (total > limits.overWords) problems.push(`${total} spoken words is longer than the ${limits.maxSeconds}-second limit allows (about ${limits.maxWords} at most)`);
   counts.forEach((n, i) => { if (n < 5 && i < scenes.length - 1) problems.push(`scene ${i + 1} has only ${n} word${n === 1 ? '' : 's'} (“${String(scenes[i]?.narration || '').trim().slice(0, 40)}”)`); });
   // Note-style scenes (26 Dec 2026): two or more middle scenes under 12 words (about 5 s)
