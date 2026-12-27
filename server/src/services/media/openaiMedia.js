@@ -12,7 +12,7 @@ import { FREE_TTS_PROVIDERS, synthesizeFree } from './freeTts.js';
 import { mcpSynthesize } from './mcpTts.js';
 import { languageCode } from '../uploadSettings.js';
 import { fitPromptToProvider } from '../../utils/imagePrompt.js';
-import { KLEIN_4B, SCHNELL, isFlux2, flux2Size, tryBackupModel, splitImageTarget } from '../../utils/cloudflareImage.js';
+import { KLEIN_4B, SCHNELL, isFlux2, flux2Size, tryBackupModel, splitImageTarget, referencePrompt, REF_MAX, REF_SIDE } from '../../utils/cloudflareImage.js';
 
 // Use the same deterministic FFmpeg resolution as the video renderer.
 // Do not rely on a system PATH entry on Windows.
@@ -145,24 +145,40 @@ async function cloudflareImage(prompt, outFile, options = {}) {
   }
   const settings = await getMediaSettings();
   const model = cloudflareModel(settings.imageModel || env.cloudflareImageModel);
+  const refs = isFlux2(model) ? (options.references || []).slice(0, REF_MAX) : [];
   try {
-    return await cloudflareRun(model, prompt, outFile, options);
+    try {
+      return await cloudflareRun(model, prompt, outFile, options, refs);
+    } catch (e) {
+      // Reference pictures refused (27 Dec 2026): the same model without them.
+      if (!refs.length || !tryBackupModel(e.status, e.message)) throw e;
+      aiProgress(`Cloudflare could not use the character reference pictures (${String(e.message).replace(/\s+/g, ' ').slice(0, 120)}). Making the picture without them.`, {provider: 'cloudflare', level: 'warning'});
+      return await cloudflareRun(model, prompt, outFile, options, []);
+    }
   } catch (e) {
     // FLUX.2 failed for a model reason: FLUX.1 schnell is the backup (27 Dec 2026).
-    if (!isFlux2(model) || !tryBackupModel(e.status) || mediaOverride.getStore()?.imageModelOverride) throw e;
+    if (!isFlux2(model) || !tryBackupModel(e.status, e.message) || mediaOverride.getStore()?.imageModelOverride) throw e;
     aiProgress(`Cloudflare ${model.split('/').pop()} failed (${String(e.message).replace(/\s+/g, ' ').slice(0, 120)}). Trying FLUX.1 schnell.`, {provider: 'cloudflare', level: 'warning'});
-    return cloudflareRun(SCHNELL, prompt, outFile, options);
+    return cloudflareRun(SCHNELL, prompt, outFile, options, []);
   }
 }
 
-async function cloudflareRun(model, prompt, outFile, options = {}) {
+// A reference picture shrunk to fit inside REF_SIDE x REF_SIDE (FLUX.2 needs < 512x512).
+async function shrinkReference(file, outFile, i) {
+  const tmp = `${outFile}.ref${i}.jpg`;
+  await runFfmpeg(['-y', '-loglevel', 'error', '-i', file, '-vf', `scale=${REF_SIDE}:${REF_SIDE}:force_original_aspect_ratio=decrease`, '-frames:v', '1', '-q:v', '3', tmp]);
+  try { return await fs.readFile(tmp); } finally { await fs.rm(tmp, { force: true }).catch(() => {}); }
+}
+
+async function cloudflareRun(model, prompt, outFile, options = {}, refs = []) {
   const url = model.startsWith('https://') ? model : `https://api.cloudflare.com/client/v4/accounts/${env.cloudflareAccountId}/ai/run/${model}`;
   const text = fitPromptToProvider(prompt, 'cloudflare');
   let init;
   if (isFlux2(model)) {
     const {width, height} = flux2Size(options.aspectRatio || (await getMediaSettings()).imageAspectRatio || '9:16');
     const form = new FormData();
-    form.append('prompt', text); form.append('width', String(width)); form.append('height', String(height));
+    form.append('prompt', refs.length ? referencePrompt(prompt, refs, 2000) : text); form.append('width', String(width)); form.append('height', String(height));
+    for (let i = 0; i < refs.length; i++) form.append(`input_image_${i}`, new Blob([await shrinkReference(refs[i].file, outFile, i)], { type: 'image/jpeg' }), `ref${i}.jpg`);
     init = { method: 'POST', headers: { Authorization: `Bearer ${env.cloudflareApiToken}` }, body: form };
   } else {
     init = { method: 'POST', headers: { Authorization: `Bearer ${env.cloudflareApiToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: text, steps: 8 }) };

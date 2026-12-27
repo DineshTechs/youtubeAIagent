@@ -29,3 +29,28 @@ test('the Test tab can compare Cloudflare picture models', () => {
   assert.deepEqual(each, ['cloudflare', 'pollinations', 'cloudflare@flux-2-klein-9b', 'cloudflare@flux-1-schnell']);
   assert.deepEqual(targetsFor({kind: 'pictures', mode: 'one', provider: 'cloudflare@flux-1-schnell'}, options), [{id: 'cloudflare@flux-1-schnell', name: 'Cloudflare · FLUX.1 schnell'}]);
 });
+
+import {addCastReference, referencesFor, referencePrompt, REF_MAX} from '../src/utils/cloudflareImage.js';
+test('same-looking characters: references come from solo pictures and never the scene itself', () => {
+  const refs = new Map();
+  const ravi = {name: 'Ravi', look: 'thin man, 40s, grey kurta'}, meera = {name: 'Meera', look: 'woman, 30s, green saree'};
+  assert.equal(addCastReference(refs, {sceneNumber: 1, cast: [ravi, meera], file: 's1.png'}), false, 'two people: unclear who is who');
+  assert.equal(addCastReference(refs, {sceneNumber: 2, cast: [ravi], file: 's2.png', ok: false}), false, 'picture did not show the scene');
+  assert.equal(addCastReference(refs, {sceneNumber: 3, cast: [ravi], file: 's3.png'}), true);
+  assert.equal(addCastReference(refs, {sceneNumber: 4, cast: [{name: 'ravi'}], file: 's4.png'}), false, 'first one is kept');
+  assert.equal(addCastReference(refs, {sceneNumber: 5, cast: [meera], file: 's5.png'}), true);
+  assert.deepEqual(referencesFor(refs, [ravi], 3), [], 'not its own picture');
+  assert.deepEqual(referencesFor(refs, [ravi, meera], 6).map(r => r.file), ['s3.png', 's5.png']);
+  assert.deepEqual(referencesFor(refs, [{name: 'Stranger'}], 6), []);
+  const many = new Map(); for (let i = 0; i < 6; i++) addCastReference(many, {sceneNumber: i + 1, cast: [{name: `P${i}`}], file: `p${i}.png`});
+  assert.equal(referencesFor(many, [0, 1, 2, 3, 4, 5].map(i => ({name: `P${i}`})), 9).length, REF_MAX);
+});
+
+test('the prompt says which reference shows whom and stays within the limit', () => {
+  assert.equal(referencePrompt('a man at a bus stop', []), 'a man at a bus stop');
+  const p = referencePrompt('Ravi waits at a rainy bus stop at night', [{name: 'Ravi'}, {name: 'Meera'}], 2000);
+  assert.match(p, /image 0 shows Ravi; image 1 shows Meera/);
+  assert.match(p, /Scene: Ravi waits at a rainy bus stop at night$/);
+  const long = referencePrompt('word '.repeat(1000), [{name: 'Ravi'}], 2000);
+  assert.ok(long.length <= 2000, String(long.length));
+});

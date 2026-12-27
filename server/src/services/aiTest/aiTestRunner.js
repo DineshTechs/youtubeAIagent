@@ -21,6 +21,7 @@ import {ensureClosingLine, charactersForScene} from '../../utils/characterRules.
 import {cleanSearchPhrase, ensurePhraseInTitle} from '../../utils/searchTitle.js';
 import {buildVisualDirectorInstruction, normalizeVisualPlan, castForScene} from '../../utils/visualPlan.js';
 import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils/imagePrompt.js';
+import {addCastReference, referencesFor} from '../../utils/cloudflareImage.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
 import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS} from '../../utils/scriptRevision.js';
 
@@ -239,6 +240,7 @@ export function createAiTestRunner(deps) {
     const count = Math.max(1, Math.min(3, Number(run.input.scenes) || 2));
     const pictures = [];
     let checkOff = false;
+    const castRefs = new Map(); // same-looking characters (FLUX.2 on Cloudflare)
     for (let i = 0; i < Math.min(count, story.scenes.length); i++) {
       const scene = story.scenes[i];
       const n = Number(scene.sceneNumber || i + 1);
@@ -250,7 +252,9 @@ export function createAiTestRunner(deps) {
       const pic = {sceneNumber: n, narration: scene.narration, file: name, prompt, cast: cast.map(c => c.name)};
       pictures.push(pic);
       await stage(run, item, `Scene ${n} picture`, async s => {
-        const opts = {width: 1080, height: 1920, aspectRatio: channelProfile?.visual?.aspectRatio || '9:16', imageSize: media.imageSize};
+        const refs = aiMedia.visualDirector?.continuity !== false ? referencesFor(castRefs, cast, n) : [];
+        const opts = {width: 1080, height: 1920, aspectRatio: channelProfile?.visual?.aspectRatio || '9:16', imageSize: media.imageSize, references: refs};
+        if (refs.length) pic.references = refs.map(r => `${r.name} (scene ${r.sceneNumber})`);
         await deps.generateImage(prompt, file, item.target.id === 'order' ? null : item.target.id, opts);
         pic.provider = deps.lastImageProvider?.() || imageId;
         const text = await deps.inspectImageText(file, {strict: true, minWords: 2, language: channelProfile?.language || series.language}).catch(e => ({error: e.message}));
@@ -272,6 +276,9 @@ export function createAiTestRunner(deps) {
         const m = pic.match;
         s.detail = `${pic.provider ? `Made by ${pic.provider}. ` : ''}Text check: ${pic.textCheck}. ${m?.error ? `Picture check skipped (${m.error}).` : m ? `Picture check ${m.score}/10: ${m.shows || ''}${m.ok ? '' : ` — missing: ${m.missing || '?'}`}.` : ''}${pic.remade ? ` Remade with a correction: ${pic.remade.match.score}/10 (${pic.remade.kept ? 'kept' : 'first picture kept'}).` : ''}`;
         if (m && !m.error && !m.ok && !(pic.remade?.kept && pic.remade.match.ok)) s.status = 'warning';
+        const keptFile = pic.remade?.kept ? path.join(dirOf(run.id), pic.remade.file) : file;
+        if (addCastReference(castRefs, {sceneNumber: n, cast, file: keptFile, ok: pic.remade?.kept ? pic.remade.match?.ok : m?.ok})) s.detail += ` This picture is now the reference for how ${cast[0].name} looks.`;
+        if (pic.references) s.detail += ` Same look kept with reference pictures: ${pic.references.join(', ')} (FLUX.2 on Cloudflare only).`;
       }).catch(() => {});
     }
     if (!pictures.some(p => p.provider)) throw new Error(item.stages.filter(s => s.status === 'failed').map(s => s.detail).join(' | ') || 'No picture was made.');

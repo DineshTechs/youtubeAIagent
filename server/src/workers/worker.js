@@ -40,6 +40,7 @@ import {inspectImageText} from '../services/media/imageTextQa.js';
 import {buildChannelProfile,channelProfileSummary} from '../services/channelProfile.js';
 import {traceSafe} from '../utils/traceSafe.js';
 import {buildVisualDirectorInstruction,normalizeVisualPlan,isCurrentVisualPlan,castForScene} from '../utils/visualPlan.js';
+import {addCastReference,referencesFor} from '../utils/cloudflareImage.js';
 import {checkScenePicture,matchRetryPrompt} from '../utils/sceneMatch.js';
 import {recoverInterruptedJobs,HEARTBEAT_INTERVAL_MS} from './recovery.js';
 import {buildCleanImageRetryPrompt,promptLimitFor,promptStyleFor,buildSceneImagePrompt as buildSceneImagePromptPure} from '../utils/imagePrompt.js';
@@ -438,11 +439,26 @@ async function runJob(job){
     // Picture check (does the picture show its scene?): turned off for the rest of this video
     // when no AI that can look at pictures answers.
     let pictureCheckOff=false;
+    // Same-looking characters (27 Dec 2026): the first picture where a cast member is alone
+    // becomes their reference; FLUX.2 pictures of later scenes with that person get it too.
+    // Follows Settings → Visual director → continuity. Other picture AIs ignore it.
+    const castRefs=new Map();
+    const castRefsOn=!useMockImages&&expectedMode==='real'&&aiMedia.visualDirector?.continuity!==false&&Array.isArray(visualDirectorPlan?.cast)&&visualDirectorPlan.cast.length>0;
+    if(castRefsOn&&!job.payload?.forceRegenerateAllScenes){
+      for(const a of (video.mediaAssetDetails||[]).slice().sort((x,y)=>Number(x.sceneNumber)-Number(y.sceneNumber))){
+        if(!a?.path||a.stale||Number(job.payload?.forceRegenerateSceneNumber||0)===Number(a.sceneNumber))continue;
+        try{if((await fs.stat(a.path)).size>1000)addCastReference(castRefs,{sceneNumber:a.sceneNumber,cast:castForScene(visualDirectorPlan,a.sceneNumber),file:a.path});}catch{}
+      }
+    }
     for(let i=0;i<story.scenes.length;i++){
       await assertNotCancelled(jobId,video._id,attempt);
       const scene=story.scenes[i];
       const sceneNumber=scene.sceneNumber||i+1;
       const sceneImagePrompt=buildSceneImagePrompt(scene,i,visualDirectorPlan);
+      const sceneCast=castRefsOn?castForScene(visualDirectorPlan,sceneNumber):[];
+      const sceneRefs=castRefsOn?referencesFor(castRefs,sceneCast,sceneNumber):[];
+      let sceneMatchOk=true;
+      if(sceneRefs.length&&selectedImageProvider==='cloudflare')await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: keeping ${sceneRefs.map(r=>`${r.name} (from scene ${r.sceneNumber})`).join(', ')} looking the same with reference pictures.`}}});
       const savedAsset=video.mediaAssetDetails?.find(x=>Number(x.sceneNumber)===Number(sceneNumber));
       // Fingerprint of the exact prompt; an image is only reused for the prompt it was made from.
       const promptKey=createHash('sha1').update(sceneImagePrompt).digest('hex').slice(0,16);
@@ -499,7 +515,7 @@ async function runJob(job){
           if(useMockImages) generatedPath=await generateMockImage(scene.visualPrompt,p);
           else {
             try {
-              generatedPath=await generateImage(usedPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+              generatedPath=await generateImage(usedPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize,references:sceneRefs});
             } catch (imageError) {
               const isCloudflareSafetyBlock=selectedImageProvider==='cloudflare' && /Cloudflare Workers AI image generation failed \(400\)/i.test(String(imageError?.message||'')) && /(NSFW|8007|prompt contains)/i.test(String(imageError?.message||''));
               if(!isCloudflareSafetyBlock) throw imageError;
@@ -520,7 +536,7 @@ async function runJob(job){
               usedPrompt=limitPromptText(rewritten.visualPrompt,1200);
               safetyRewriteUsed=true;
               await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:`Scene ${sceneNumber}: Cloudflare safety filter rejected the original image prompt. Retrying once with a policy-compliant channel-aware rewrite; safety filters remain enabled.`,level:'warning'}}});
-              generatedPath=await generateImage(usedPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+              generatedPath=await generateImage(usedPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize,references:sceneRefs});
             }
           }
 
@@ -543,7 +559,7 @@ async function runJob(job){
               if(near.d<=NEAR_DUPLICATE_DISTANCE){
                 await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: the picture looks the same as scene ${near.scene}. Making it again with a different camera angle.`}}});
                 const varied=variationPrompt(usedPrompt,i);
-                const again=await generateImage(varied,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+                const again=await generateImage(varied,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize,references:sceneRefs});
                 if(again&&path.resolve(String(again))!==path.resolve(p))await fs.copyFile(String(again),p);
                 usedPrompt=varied;normalized=await normalizeSceneImage(p);
                 const after=await closest();
@@ -585,7 +601,7 @@ async function runJob(job){
               }
               const retryPrompt=buildCleanImageRetryPrompt(retryBase,{maxChars:promptLimitFor(selectedImageProvider),promptStyle:imagePromptStyle,readWords:seenTextWords});
               let retryPath;
-              try{ retryPath=await generateImage(retryPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize}); }
+              try{ retryPath=await generateImage(retryPrompt,p,useMockImages?selectedImageProvider:null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize,references:sceneRefs}); }
               catch(providerError){ const e=new Error(`Scene ${sceneNumber} clean-image regeneration ${qaAttempt+1}/${maxOcrRetries} failed at the image provider (OCR itself worked): ${providerError.message}`); e.code='IMAGE_PROVIDER_FAILED'; throw e; }
               if(retryPath && path.resolve(String(retryPath))!==path.resolve(p)) await fs.copyFile(String(retryPath),p);
               usedPrompt=retryPrompt;
@@ -622,7 +638,7 @@ async function runJob(job){
               await fs.copyFile(p,firstCopy);
               try{
                 const retryPrompt=matchRetryPrompt(usedPrompt,pictureMatch,{plan:planScene,maxChars:promptLimitFor(selectedImageProvider)||1850});
-                const again=await generateImage(retryPrompt,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize});
+                const again=await generateImage(retryPrompt,p,null,{width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize,references:sceneRefs});
                 if(again&&path.resolve(String(again))!==path.resolve(p))await fs.copyFile(String(again),p);
                 normalized=await normalizeSceneImage(p);
                 const againText=await inspectImageText(p,{strict:String(process.env.IMAGE_TEXT_QA_STRICT||'true').toLowerCase()!=='false',minWords:2,language:channelProfile?.language||series.language});
@@ -665,6 +681,7 @@ async function runJob(job){
           regenerated:true,
           requestedOutput:p
         });
+        sceneMatchOk=generated?.pictureMatch?.ok!==false;
         assetDetails.push({sceneNumber,path:p,mode:expectedMode,sizeBytes:generated.sizeBytes,valid:true,generatedAt:new Date(),reused:false,prompt:sceneImagePrompt,promptKey,imagePromptUsed:String(generated.imagePromptUsed||sceneImagePrompt).slice(0,2000),currentPrompt:sceneImagePrompt,stale:false,sourceVisualPrompt:scene.visualPrompt,visualDirectorPlan:visualDirectorPlan?.scenes?.find(x=>Number(x.sceneNumber)===Number(sceneNumber))||null,resolution:`${VIDEO_WIDTH}x${VIDEO_HEIGHT}`});
         if(forceThisScene){
           await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:`Scene ${sceneNumber} regenerated to a versioned asset: ${path.basename(p)}. The renderer will use this exact new file.`,level:'info'}}});
@@ -680,6 +697,7 @@ async function runJob(job){
         assetDetails.push({sceneNumber,path:p,mode:expectedMode,sizeBytes:asset.sizeBytes,valid:true,generatedAt:madeFor?.generatedAt||savedAsset?.generatedAt||null,reused:true,prompt:madeFor?.prompt||null,promptKey:madeFor?.promptKey||null,imagePromptUsed:madeFor?.imagePromptUsed||null,currentPrompt:sceneImagePrompt,stale:!madeFor||madeFor.promptKey!==promptKey,sourceVisualPrompt:scene.visualPrompt,resolution:`${VIDEO_WIDTH}x${VIDEO_HEIGHT}`,normalized:normalized.normalized});
         await updateJob(jobId,25+Math.round(((i+1)/story.scenes.length)*30),'ASSETS_GENERATING',`Reused valid scene ${i+1}/${story.scenes.length}.`);
       }
+      if(castRefsOn){if(addCastReference(castRefs,{sceneNumber,cast:sceneCast,file:p,ok:sceneMatchOk}))await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: this picture is now the reference for how ${sceneCast[0].name} looks.`}}});}
       sceneFiles.push(p);
     }
     if(sceneFiles.length!==story.scenes.length||assetDetails.length!==story.scenes.length) throw new Error(`Scene asset validation failed: ${assetDetails.length}/${story.scenes.length} assets are valid.`);
@@ -709,7 +727,7 @@ async function runJob(job){
           let prompt=variationPrompt(basePrompt,i+1);const seen=[];let ok=false;
           await fs.rm(pB,{force:true}).catch(()=>{});
           for(let a=0;a<=maxOcrRetries;a++){
-            const out=useMockImages?await generateMockImage(story.scenes[i]?.visualPrompt||'',pB):await generateImage(prompt,pB,null,imgOpts);
+            const shotNo=story.scenes[i]?.sceneNumber||i+1;const out=useMockImages?await generateMockImage(story.scenes[i]?.visualPrompt||'',pB):await generateImage(prompt,pB,null,{...imgOpts,references:castRefsOn?referencesFor(castRefs,castForScene(visualDirectorPlan,shotNo),shotNo):[]});
             if(out&&path.resolve(String(out))!==path.resolve(pB))await fs.copyFile(String(out),pB);
             await normalizeSceneImage(pB);
             if(useMockImages){ok=true;break;}
