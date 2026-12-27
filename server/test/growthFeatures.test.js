@@ -69,6 +69,16 @@ test('the daily report is due once a day after its time (default 8:00 PM) in the
   assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T03:31:00Z'), at: 'nonsense'}), null, 'bad time falls back to 20:00');
 });
 
+test('a report sent earlier today than the report time does not block it', () => {
+  const at = iso => new Date(iso);
+  // Sent at 12:16 IST (old 09:00 default), report time now 20:00 → due at 20:00, once.
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', sentAt: '2026-12-27T06:46:56Z', now: at('2026-12-27T14:35:00Z'), at: '20:00'}), '2026-12-27');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', sentAt: '2026-12-27T06:46:56Z', now: at('2026-12-27T14:00:00Z'), at: '20:00'}), null, 'not before 20:00');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', lastTime: '20:05', now: at('2026-12-27T15:00:00Z'), at: '20:00'}), null, 'already sent at 20:05');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', lastTime: '20:05', now: at('2026-12-27T16:00:00Z'), at: '21:00'}), '2026-12-27', 'moved later after sending: sent again at the new time');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', now: at('2026-12-27T16:00:00Z'), at: '20:00'}), null, 'no send time known: once a day');
+});
+
 test('report time typed in Telegram or saved from the dashboard', () => {
   for (const [typed, want] of [['8 pm', '20:00'], ['8:30pm', '20:30'], ['8.30 PM', '20:30'], ['20:30', '20:30'], ['12 am', '00:00'], ['12 pm', '12:00'], ['7:05 am', '07:05']]) assert.equal(parseTimeInput(typed), want, typed);
   for (const bad of ['8', '25:00', '13 pm', 'evening', '']) assert.equal(parseTimeInput(bad), null, bad);

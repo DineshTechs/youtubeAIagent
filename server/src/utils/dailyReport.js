@@ -11,10 +11,16 @@ export function localNow(timezone = 'Asia/Kolkata', now = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(now).map(x => [x.type, x.value]));
   return {day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`};
 }
-export function reportDue({timezone, lastDay, now = new Date(), at = REPORT_TIME}) {
+// Due once a day after the report time. A report already sent EARLIER today than the
+// report time (e.g. before the time was changed) does not block it (27 Dec 2026).
+// lastTime: local HH:MM of the last send (older records: worked out from sentAt).
+export function reportDue({timezone, lastDay, lastTime = null, sentAt = null, now = new Date(), at = REPORT_TIME}) {
   const l = localNow(timezone, now);
   at = normalizeReportTime(at) || REPORT_TIME;
-  return l.time >= at && l.day !== lastDay ? l.day : null;
+  if (l.time < at) return null;
+  if (l.day !== lastDay) return l.day;
+  const sentTime = lastTime || (sentAt ? localNow(timezone, new Date(sentAt)).time : null);
+  return sentTime && sentTime < at ? l.day : null;
 }
 
 // d: {profileName, made, failed:[{when, why}], uploaded:[title], pending, views, viewsBefore,

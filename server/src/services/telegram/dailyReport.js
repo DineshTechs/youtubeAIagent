@@ -15,7 +15,7 @@ import {getMyChannel} from '../youtube/youtubeApi.js';
 import {normalizeAutopilot, nextSlots} from '../autopilot/autopilotRules.js';
 import {remainingTopics} from '../../utils/topicQueue.js';
 import {neuronDayStart} from '../../utils/neurons.js';
-import {formatDailyReport, reportDue, normalizeReportTime, timeLabel} from '../../utils/dailyReport.js';
+import {formatDailyReport, reportDue, normalizeReportTime, timeLabel, localNow} from '../../utils/dailyReport.js';
 
 const label = (d, tz) => new Date(d).toLocaleString('en-IN', {timeZone: tz || 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'});
 
@@ -72,10 +72,14 @@ export async function sendDueReports(now = new Date()) {
     try {
       if (!shouldSend(s.telegram, 'dailyReport')) continue;
       const prev = s.dailyReport || null;
-      const day = reportDue({timezone: s.uploadSettings?.timezone || 'Asia/Kolkata', lastDay: prev?.lastDay || null, now, at: s.telegram?.reportTime});
+      const tz = s.uploadSettings?.timezone || 'Asia/Kolkata', at = normalizeReportTime(s.telegram?.reportTime) || '20:00';
+      const day = reportDue({timezone: tz, lastDay: prev?.lastDay || null, lastTime: prev?.lastTime || null, sentAt: prev?.sentAt || prev?.claimedAt || null, now, at});
       if (!day) continue;
       // Claim the day first (the other computer may be doing the same).
-      const claim = await Series.updateOne({_id: s._id, 'dailyReport.lastDay': {$ne: day}}, {$set: {dailyReport: {...(prev || {}), lastDay: day, claimedAt: now}}});
+      // Claim it (the other computer may be doing the same): not sent today yet, or sent before the report time.
+      const nowTime = localNow(tz, now).time;
+      const claimFilter = prev?.lastDay === day ? (prev?.lastTime ? {'dailyReport.lastDay': day, 'dailyReport.lastTime': prev.lastTime} : {'dailyReport.lastDay': day, 'dailyReport.lastTime': {$exists: false}}) : {'dailyReport.lastDay': {$ne: day}};
+      const claim = await Series.updateOne({_id: s._id, ...claimFilter}, {$set: {dailyReport: {...(prev || {}), lastDay: day, lastTime: nowTime, claimedAt: now}}});
       if (!claim.modifiedCount) continue;
       const data = await gatherReport({...s, dailyReport: prev}, now);
       await notify('dailyReport', {profileId: String(s._id), profileName: s.name, html: formatDailyReport(data)});
