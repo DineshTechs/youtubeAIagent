@@ -11,13 +11,17 @@ export const EVENTS=[
   {id:'deleted',label:'Video deleted',icon:'🗑',default:true},
   {id:'uploaded',label:'Uploaded / scheduled on YouTube',icon:'📺',default:true},
   {id:'uploadFailed',label:'YouTube upload failed',icon:'⚠️',default:true},
-  {id:'autopilot',label:'Autopilot problems (failed or needs attention)',icon:'🤖',default:true}
+  {id:'autopilot',label:'Autopilot problems (failed or needs attention)',icon:'🤖',default:true},
+  // 27 Dec 2026
+  {id:'dailyReport',label:'Daily report at 09:00 (videos, views, subscribers, AI use)',icon:'📊',default:true},
+  {id:'topics',label:'Topic queue refilled automatically',icon:'🗂',default:true},
+  {id:'comments',label:'New viewer comments with a reply to approve',icon:'💬',default:true}
 ];
 const EVENT_IDS=new Set(EVENTS.map(e=>e.id));
 export function eventSettings(saved={}){return Object.fromEntries(EVENTS.map(e=>[e.id,typeof saved?.[e.id]==='boolean'?saved[e.id]:e.default]));}
 
 export const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const TITLES={queued:'Video creation started',ready:'Ready for review',failed:'Generation failed',cancelled:'Generation cancelled',retried:'Generation continued',approved:'Video approved',deleted:'Video deleted',uploaded:'Uploaded to YouTube',uploadFailed:'YouTube upload failed',autopilot:'Autopilot needs attention'};
+const TITLES={queued:'Video creation started',ready:'Ready for review',failed:'Generation failed',cancelled:'Generation cancelled',retried:'Generation continued',approved:'Video approved',deleted:'Video deleted',uploaded:'Uploaded to YouTube',uploadFailed:'YouTube upload failed',autopilot:'Autopilot needs attention',dailyReport:'Daily report',topics:'Topic queue',comments:'New comment'};
 
 export function formatMessage(event,c={}){
   const ev=EVENTS.find(e=>e.id===event);
@@ -33,7 +37,7 @@ export function formatMessage(event,c={}){
     if(c.scheduledAt)lines.push(`Goes public: ${esc(new Date(c.scheduledAt).toLocaleString('en-IN',{timeZone:c.timezone||'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}))}`);
     if(c.url)lines.push(esc(c.url));
   }
-  if(c.message&&['failed','cancelled','uploadFailed','retried','autopilot'].includes(event))lines.push(`<i>${esc(String(c.message).slice(0,event==='autopilot'?1500:600))}</i>`);
+  if(c.message&&['failed','cancelled','uploadFailed','retried','autopilot','topics','comments'].includes(event))lines.push(`<i>${esc(String(c.message).slice(0,event==='autopilot'?1500:600))}</i>`);
   return lines.join('\n');
 }
 

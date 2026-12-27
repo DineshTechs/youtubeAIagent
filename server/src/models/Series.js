@@ -24,6 +24,11 @@ const schema = new mongoose.Schema({
   channelResearch: { type: mongoose.Schema.Types.Mixed, default: null },
   contentStrategy: { type: mongoose.Schema.Types.Mixed, default: null },
   topicIdeas: { type: [String], default: [] },
+  // Topics already made (27 Dec 2026): the queue refills itself and never repeats these.
+  topicHistory: { type: [String], default: [] },
+  topicRefill: { type: mongoose.Schema.Types.Mixed, default: null },   // {at, added, left, error}
+  dailyReport: { type: mongoose.Schema.Types.Mixed, default: null },   // {lastDay, lastViews, lastSubs, sentAt}
+  commentsSync: { type: mongoose.Schema.Types.Mixed, default: null },  // {at, found, drafted, error}
   topicCursor: { type: Number, default: 0 },
   // A queued topic whose script failed once is kept for one more try ({cursor, fails, reason, at}).
   topicRetry: { type: mongoose.Schema.Types.Mixed, default: null },

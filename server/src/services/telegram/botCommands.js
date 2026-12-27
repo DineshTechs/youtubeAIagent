@@ -36,10 +36,11 @@ export const HELP=`<b>YouTube AI Agent bot</b>
 /pending — videos awaiting approval
 /status — videos being made right now
 /retry — try a failed Autopilot video again
+/report — today's report (videos, views, subscribers, AI use)
 /profiles — profiles this chat controls
 /cancel — stop typing a scene change
 Tap a video to send it, approve, upload, schedule, continue, cancel or delete it — or open 🎞 Scenes to change one scene's image or narration and re-render.`;
-export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'retry',description:'Try a failed Autopilot video again'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
+export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'retry',description:'Try a failed Autopilot video again'},{command:'report',description:'Daily report: videos, views, AI use'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
 
 const short=(s,n)=>{s=String(s||'Untitled video');return s.length>n?`${s.slice(0,n-1)}…`:s;};
 const ago=(d,now)=>{const s=Math.max(0,(now-new Date(d).getTime())/1000);return s<3600?`${Math.max(1,Math.round(s/60))} min ago`:s<86400?`${Math.round(s/3600)} h ago`:`${Math.round(s/86400)} d ago`;};
@@ -224,7 +225,7 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       return;
     }
     const pending=awaiting.get(chatId);
-    if(parsed?.cmd==='cancel'){awaiting.delete(chatId);return tg.send(chatId,pending?(pending.kind==='time'?'Scheduling cancelled.':'Scene change cancelled.'):'Nothing to cancel.');}
+    if(parsed?.cmd==='cancel'){awaiting.delete(chatId);return tg.send(chatId,pending?(pending.kind==='time'?'Scheduling cancelled.':pending.kind==='comment'?'Reply editing cancelled.':'Scene change cancelled.'):'Nothing to cancel.');}
     if(!parsed&&pending?.kind==='time'){
       if(pending.expires<now()){awaiting.delete(chatId);return tg.send(chatId,'That expired. Open the video and press “🕒 Pick a time” again.');}
       const text=String(msg.text||'').trim();
@@ -234,6 +235,15 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       const {v}=await loadVideo(chatId,pending.videoId);
       const label=formatWhen(r.at,pending.timezone);
       return tg.send(chatId,`Publish <b>${esc(v.title)}</b> at <b>${esc(label)}</b>?\nIt is uploaded now as private and goes public then.`,{inline_keyboard:[[{text:`🗓 Yes, ${label}`,callback_data:`a:${nonce({action:'book',videoId:pending.videoId,body:{at:r.at.toISOString()},confirmed:true})}`}],[{text:'🕒 Another time',callback_data:`a:${nonce({action:'picktime',videoId:pending.videoId})}`}]]});
+    }
+    // A typed reply for a viewer comment (27 Dec 2026): saved as the draft, then confirm.
+    if(!parsed&&pending?.kind==='comment'){
+      awaiting.delete(chatId);
+      if(pending.expires<now())return tg.send(chatId,'That expired. Press ✏️ Edit on the comment again.');
+      const text=String(msg.text||'').trim();
+      if(text.length<2)return tg.send(chatId,'That is too short. Press ✏️ Edit on the comment again.');
+      try{await api('POST',`/comments/${pending.commentId}/draft`,{text});}catch(e){return tg.send(chatId,`Could not save it: ${esc(e.message)}`);}
+      return tg.send(chatId,`Post this reply?\n<i>${esc(short(text,800))}</i>`,{inline_keyboard:[[{text:'✅ Post reply',callback_data:`c:${pending.commentId}:p`},{text:'✏️ Edit again',callback_data:`c:${pending.commentId}:e`}],[{text:'⏭ Skip',callback_data:`c:${pending.commentId}:s`}]]});
     }
     if(!parsed&&pending){
       awaiting.delete(chatId);
@@ -258,6 +268,14 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       const profile=profiles.length===1?profiles[0]:null;
       if(!profile)return tg.send(chatId,'Which profile?',{inline_keyboard:profiles.map(p=>[{text:p.name,callback_data:`a:${nonce({action:'trending',profileId:p.id})}`}])});
       return sendTrending(chatId,profile);
+    }
+    // /report (27 Dec 2026): the daily report, now.
+    if(cmd==='report'){
+      for(const p of profiles){
+        try{const r=await api('GET',`/reports/${p.id}/daily`);await tg.send(chatId,r.html);}
+        catch(e){await tg.send(chatId,`Report for ${esc(p.name)} failed: ${esc(e.message)}`);}
+      }
+      return;
     }
     // /retry (27 Dec 2026): Autopilot slots of the last two days whose video could not be made.
     if(cmd==='retry'){
@@ -338,6 +356,19 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       if(kind==='w')return tg.send(chatId,'Make a new video for this slot now, even though the previous one is not published yet?',{inline_keyboard:[[{text:'🆕 Yes, make it',callback_data:`W:${key}`}]]});
       try{await api('POST',`/autopilot/runs/${key}/generate`);return tg.send(chatId,'🎬 Making the new video. You will get a message when it is ready.');}
       catch(e){return tg.send(chatId,`Could not start it: ${esc(e.message)}`);}
+    }
+    // Viewer comment buttons (27 Dec 2026): c:<id>:p post, e edit, s skip. Ownership is checked.
+    if(kind==='c'){
+      await tg.answer(cb.id,'');
+      const [id,act]=key.split(':');
+      let d;try{d=await api('GET',`/comments/item/${id}`);}catch(e){return tg.send(chatId,`Could not open that comment: ${esc(e.message)}`);}
+      if(!scope(chatId).some(p=>p.id===String(d.seriesId)))return tg.send(chatId,'This chat does not control that profile.');
+      if(d.status==='POSTED')return tg.send(chatId,'✅ That reply is already posted.');
+      if(d.status==='SKIPPED'&&act!=='e')return tg.send(chatId,'That comment was skipped.');
+      if(act==='e'){awaiting.set(chatId,{kind:'comment',commentId:id,expires:now()+INPUT_TTL});return tg.send(chatId,`Send your reply to <b>${esc(d.author)}</b> as a message (or /cancel).\nTheir comment: <i>${esc(short(d.text,300))}</i>`);}
+      if(act==='s'){try{await api('POST',`/comments/${id}/skip`);return tg.send(chatId,`⏭ Skipped the comment from <b>${esc(d.author)}</b>.`);}catch(e){return tg.send(chatId,esc(e.message));}}
+      if(act==='p'){try{const r=await api('POST',`/comments/${id}/post`);return tg.send(chatId,`✅ Reply posted to <b>${esc(d.author)}</b>:\n<i>${esc(short(r.text,500))}</i>`);}catch(e){return tg.send(chatId,`Could not post it: ${esc(e.message)}`);}}
+      return;
     }
     // "🔁 Try again" on a failed Autopilot slot (message or /retry): confirm first.
     if(kind==='y'||kind==='Y'){

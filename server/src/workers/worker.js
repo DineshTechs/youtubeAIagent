@@ -23,9 +23,10 @@ import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
 import {reviseScript,revisionRecheck,MAX_FIX_ROUNDS} from '../utils/scriptRevision.js';
+import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
-import {channelInsights} from '../services/analytics/analyticsService.js';
+import {channelInsights,skillDataFor} from '../services/analytics/analyticsService.js';
 import {wordCaptionsAss} from '../utils/wordCaptions.js';
 import {providerKnowsGender} from '../utils/voiceGender.js';
 import {charactersForScene,ensureClosingLine} from '../utils/characterRules.js';
@@ -192,7 +193,8 @@ async function runJob(job){
       // A script that fails keeps its topic for one more try (with a new script); a topic
       // that fails twice in a row is passed over so the queue never gets stuck on it.
       const topicCursorNow=Number(series.topicCursor||0);
-      const advanceTopic=async()=>{if(!chosen.advanceQueue)return;const n=(series.topicIdeas||[]).filter(Boolean).length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(topicCursorNow+1)%Math.max(1,n),topicRetry:null}});};
+      // The used topic goes to topicHistory, and the queue refills itself when few are left (27 Dec 2026).
+      const advanceTopic=async()=>{if(!chosen.advanceQueue)return;const q=(series.topicIdeas||[]).filter(Boolean),n=q.length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(topicCursorNow+1)%Math.max(1,n),topicRetry:null},$push:{topicHistory:{$each:[q[topicCursorNow%Math.max(1,n)]].filter(Boolean),$slice:-300}}});refillTopicsIfLow(series._id).catch(e=>console.error('Topic refill failed:',e.message));};
       const topicFailed=async(reason)=>{
         if(!chosen.advanceQueue)return;
         const r=series.topicRetry;
@@ -233,12 +235,14 @@ async function runJob(job){
       }
       await assertNotCancelled(jobId,null);
       await updateJob(jobId,14,'YOUTUBE_OPTIMIZING','Running all 11 YouTube Skills and recording each step.');
+      // Your published videos' views and viewer drop-off for the yt-viral / yt-retention skills (27 Dec 2026).
+      let skillData={};try{skillData=await skillDataFor(series._id);}catch{}
       const youtubeOptimization=await traceStage(jobId,'YOUTUBE_OPTIMIZATION',{topic:job.payload?.topic,title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0},()=>optimizeForGeneration({
         story:storyData,
         series,
         channelProfile,
         topic:job.payload?.topic,
-        jobPayload:job.payload||{},
+        jobPayload:{...skillData,...(job.payload||{})},
         onSkillStart:(name)=>updateJob(jobId,14,'YOUTUBE_OPTIMIZING',`Running ${name}...`).catch(()=>{}),
         onSkillDone:(name,ok,ms,error)=>updateJob(jobId,14,'YOUTUBE_OPTIMIZING',`${name} ${ok?'completed':'skipped'} in ${ms}ms${error?`: ${error}`:''}`).catch(()=>{})
       }),{skills:['yt-script','yt-package','yt-edit','yt-comment','yt-plan','yt-viral','yt-retention','yt-shorts','yt-seo','yt-chapters','yt-audit'],totalSkills:11});

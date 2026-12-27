@@ -144,7 +144,7 @@ async function deliver(event,payload){
   if(!shouldSend(tg,event))return;
   const t=tokenOf(tg);if(!t)return;
   c.profileName=c.profileName||series.name;
-  const text=formatMessage(event,c);
+  const text=c.html||formatMessage(event,c);   // c.html: a message built elsewhere (daily report)
   const errors=[];
   let attach=null;
   if(event==='ready'&&tg.sendVideoOnReady!==false&&c.renderPath){try{const st=await fs.stat(path.resolve(c.renderPath));if(st.size<=MAX_VIDEO_BYTES)attach=path.resolve(c.renderPath);}catch{}}

@@ -11,6 +11,7 @@ import {accessTokenFor} from '../youtube/publisher.js';
 const DATA_API = 'https://www.googleapis.com/youtube/v3/videos';
 const ANALYTICS_API = 'https://youtubeanalytics.googleapis.com/v2/reports';
 const day = d => new Date(d).toISOString().slice(0, 10);
+const CURVE_MIN_VIEWS = 30;
 
 async function getJson(url, token, fetchImpl) {
   const r = await fetchImpl(url, {headers: {Authorization: `Bearer ${token}`}});
@@ -50,6 +51,21 @@ export async function syncSeries(series, {fetchImpl = fetch, now = Date.now()} =
     const w = watch.get(yt);
     await AnalyticsSnapshot.updateOne({videoId: v._id}, {$set: {videoId: v._id, seriesId: series._id, youtubeVideoId: yt, ...s, averageViewDurationSec: w?.avgSec || 0, retentionPct: w?.pct || 0, watchTimeAvailable: Boolean(w), capturedAt: new Date(now)}}, {upsert: true});
   }
+  // Where viewers stop watching (27 Dec 2026): the curve of the 3 newest videos with enough
+  // views, refreshed at most once a day each. Needs the same Analytics permission.
+  if (watch.size) {
+    const snaps = await AnalyticsSnapshot.find({seriesId: series._id, views: {$gte: CURVE_MIN_VIEWS}}).sort({createdAt: -1}).limit(3).select('videoId youtubeVideoId curveAt').lean();
+    for (const s of snaps) {
+      if (s.curveAt && now - new Date(s.curveAt).getTime() < 20 * 3600000) continue;
+      try {
+        const v = byYt.get(s.youtubeVideoId); if (!v) continue;
+        const q = new URLSearchParams({ids: 'channel==MINE', startDate: day(new Date(v.createdAt).getTime() - 86400000), endDate: day(now), metrics: 'audienceWatchRatio', dimensions: 'elapsedVideoTimeRatio', filters: `video==${s.youtubeVideoId}`});
+        const j = await getJson(`${ANALYTICS_API}?${q}`, token, fetchImpl);
+        const curve = (j?.rows || []).map(r => [Number(r[0]), Number(r[1])]).filter(p => p.every(Number.isFinite));
+        if (curve.length) await AnalyticsSnapshot.updateOne({_id: s._id}, {$set: {retentionCurve: curve, curveAt: new Date(now)}});
+      } catch (e) { note = note || `Viewer drop-off could not be read: ${e.message}`; }
+    }
+  }
   await Series.updateOne({_id: series._id}, {$set: {'analyticsSync': {at: new Date(now), videos: stats.size, watchTime: watch.size > 0, note}}}, {strict: false});
   insightCache.delete(String(series._id));
   return {seriesId: String(series._id), videos: stats.size, watchTime: watch.size > 0, note};
@@ -63,7 +79,14 @@ export async function syncAll(opts = {}) {
 }
 
 export {buildInsights} from '../../utils/insights.js';
-import {buildInsights} from '../../utils/insights.js';
+import {buildInsights, retentionInsight, curveRows, viralRows} from '../../utils/insights.js';
+
+// Data for the yt-viral and yt-retention skills, which used to skip (27 Dec 2026).
+export async function skillDataFor(seriesId) {
+  const rows = await insightRows(seriesId);
+  const withCurve = rows.filter(r => curveRows(r.retentionCurve).length >= 8 && r.durationSec).sort((a, b) => new Date(b.capturedAt) - new Date(a.capturedAt))[0];
+  return {channelVideos: viralRows(rows), ...(withCurve ? {retentionRows: curveRows(withCurve.retentionCurve), retentionDuration: withCurve.durationSec} : {})};
+}
 
 const insightCache = new Map();
 export async function insightRows(seriesId) {
@@ -72,12 +95,16 @@ export async function insightRows(seriesId) {
   const videos = await Video.find({_id: {$in: snaps.map(s => s.videoId)}}).select('title storyId durationSec youtubeVideoId').lean();
   const stories = await Story.find({_id: {$in: videos.map(v => v.storyId).filter(Boolean)}}).select('hook title').lean();
   const vMap = new Map(videos.map(v => [String(v._id), v])), sMap = new Map(stories.map(s => [String(s._id), s]));
-  return snaps.map(s => { const v = vMap.get(String(s.videoId)) || {}; const st = sMap.get(String(v.storyId)) || {}; return {videoId: String(s.videoId), youtubeVideoId: s.youtubeVideoId, title: v.title || st.title || '', hook: st.hook || '', durationSec: v.durationSec || 0, views: s.views, likes: s.likes, comments: s.comments, retentionPct: s.retentionPct, averageViewDurationSec: s.averageViewDurationSec, watchTimeAvailable: s.watchTimeAvailable, capturedAt: s.capturedAt}; });
+  return snaps.map(s => { const v = vMap.get(String(s.videoId)) || {}; const st = sMap.get(String(v.storyId)) || {}; return {videoId: String(s.videoId), youtubeVideoId: s.youtubeVideoId, title: v.title || st.title || '', hook: st.hook || '', durationSec: v.durationSec || 0, views: s.views, likes: s.likes, comments: s.comments, retentionPct: s.retentionPct, averageViewDurationSec: s.averageViewDurationSec, watchTimeAvailable: s.watchTimeAvailable, retentionCurve: s.retentionCurve || null, capturedAt: s.capturedAt}; });
 }
 export async function channelInsights(seriesId) {
   const key = String(seriesId); const c = insightCache.get(key);
   if (c && Date.now() - c.at < 3600000) return c.value;
-  const value = buildInsights(await insightRows(seriesId));
+  const rows = await insightRows(seriesId);
+  const value = buildInsights(rows);
+  // Where viewers stop watching, added to what the script writer is told (27 Dec 2026).
+  const drop = retentionInsight(rows);
+  if (drop.enough) { value.summary = [value.summary, drop.summary].filter(Boolean).join(' '); value.enough = true; value.dropOff = drop; }
   insightCache.set(key, {at: Date.now(), value});
   return value;
 }

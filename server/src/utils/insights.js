@@ -19,3 +19,34 @@ export function buildInsights(rows = []) {
   return {enough: true, byWatch, summary: parts.join(' '), best, worst, usable: usable.length, needed: MIN_VIDEOS, bestLength: bestLen || null};
 }
 
+
+// ---- Where viewers stop watching (27 Dec 2026) ------------------------------------
+// curve = [[elapsedRatio 0-1, audienceWatchRatio]] from YouTube Analytics (per video).
+// Turns the recent videos' curves into rows for the yt-retention skill and one plain
+// sentence for the script writer.
+import {retention} from '../services/youtubeSkills/localTools.js';
+export const MIN_CURVE_POINTS = 8;
+export function curveRows(curve = []) {
+  return (curve || []).filter(p => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+    .map(([x, y]) => ({position: Math.round(Number(x) * 1000) / 10, retention: Math.round(Number(y) * 1000) / 10}));
+}
+export function retentionInsight(rows = []) {
+  const withCurves = rows.filter(r => curveRows(r.retentionCurve).length >= MIN_CURVE_POINTS && r.durationSec);
+  if (!withCurves.length) return {enough: false, summary: '', videos: 0};
+  const found = withCurves.slice(0, 5).map(r => ({r, out: retention(curveRows(r.retentionCurve), r.durationSec)})).filter(x => !x.out.error);
+  if (!found.length) return {enough: false, summary: '', videos: 0};
+  const leaks = found.map(x => x.out.hookLeak).filter(Number.isFinite);
+  const avgLeak = leaks.length ? Math.round(leaks.reduce((a, b) => a + b, 0) / leaks.length) : null;
+  const drops = found.flatMap(x => (x.out.cliffs || []).slice(0, 1).map(c => c.atSeconds).filter(Number.isFinite));
+  const parts = [];
+  if (avgLeak != null && avgLeak >= 10) parts.push(`In recent videos about ${avgLeak}% of viewers leave during the hook, so the first 3 seconds must be sharper.`);
+  if (drops.length) {
+    const s = drops.sort((a, b) => a - b), mid = s[Math.floor(s.length / 2)];
+    parts.push(`The biggest drop usually comes around ${Math.round(mid)} s, so put a surprise or a new question just before that point.`);
+  }
+  return {enough: parts.length > 0, summary: parts.join(' '), videos: found.length, hookLeak: avgLeak, dropAtSec: drops.length ? Math.round(drops.sort((a, b) => a - b)[Math.floor(drops.length / 2)]) : null};
+}
+// Rows for the yt-viral skill (your own videos; an outlier is 1.5x your median views).
+export function viralRows(rows = []) {
+  return rows.filter(r => r.youtubeVideoId).map(r => ({channel: 'mine', title: r.title || r.hook || '', views: Number(r.views) || 0, url: `https://youtu.be/${r.youtubeVideoId}`}));
+}
