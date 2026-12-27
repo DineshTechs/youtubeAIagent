@@ -1,7 +1,7 @@
 // Daily Telegram report (27 Dec 2026): pure formatting (no database).
-import {esc} from '../services/telegram/telegramFormat.js';
+import {esc, REPORT_TIME, normalizeReportTime, parseTimeInput, timeLabel} from '../services/telegram/telegramFormat.js';
 
-export const REPORT_TIME = '09:00';
+export {REPORT_TIME, normalizeReportTime, parseTimeInput, timeLabel};
 const fmt = n => Number(n || 0).toLocaleString('en-IN');
 const delta = (now, before) => before == null || now == null ? '' : ` (${now - before >= 0 ? '+' : ''}${fmt(now - before)} since yesterday)`;
 
@@ -12,6 +12,7 @@ export function localNow(timezone = 'Asia/Kolkata', now = new Date()) {
 }
 export function reportDue({timezone, lastDay, now = new Date(), at = REPORT_TIME}) {
   const l = localNow(timezone, now);
+  at = normalizeReportTime(at) || REPORT_TIME;
   return l.time >= at && l.day !== lastDay ? l.day : null;
 }
 

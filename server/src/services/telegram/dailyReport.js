@@ -14,7 +14,7 @@ import {accessTokenFor} from '../youtube/publisher.js';
 import {getMyChannel} from '../youtube/youtubeApi.js';
 import {normalizeAutopilot, nextSlots} from '../autopilot/autopilotRules.js';
 import {remainingTopics} from '../../utils/topicQueue.js';
-import {formatDailyReport, reportDue} from '../../utils/dailyReport.js';
+import {formatDailyReport, reportDue, normalizeReportTime, timeLabel} from '../../utils/dailyReport.js';
 
 const label = (d, tz) => new Date(d).toLocaleString('en-IN', {timeZone: tz || 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'});
 
@@ -56,14 +56,14 @@ export async function reportText(seriesId, now = new Date()) {
   return formatDailyReport(await gatherReport(series, now));
 }
 
-// Every 5 minutes: send today's report once per profile after 09:00 local time.
+// Every 5 minutes: send today's report once per profile after its report time (default 8:00 PM local).
 export async function sendDueReports(now = new Date()) {
   const list = await Series.find({archived: {$ne: true}, 'telegram.enabled': true}).lean();
   for (const s of list) {
     try {
       if (!shouldSend(s.telegram, 'dailyReport')) continue;
       const prev = s.dailyReport || null;
-      const day = reportDue({timezone: s.uploadSettings?.timezone || 'Asia/Kolkata', lastDay: prev?.lastDay || null, now});
+      const day = reportDue({timezone: s.uploadSettings?.timezone || 'Asia/Kolkata', lastDay: prev?.lastDay || null, now, at: s.telegram?.reportTime});
       if (!day) continue;
       // Claim the day first (the other computer may be doing the same).
       const claim = await Series.updateOne({_id: s._id, 'dailyReport.lastDay': {$ne: day}}, {$set: {dailyReport: {...(prev || {}), lastDay: day, claimedAt: now}}});
@@ -73,4 +73,13 @@ export async function sendDueReports(now = new Date()) {
       await Series.updateOne({_id: s._id}, {$set: {'dailyReport.lastViews': data.views, 'dailyReport.lastSubs': data.subs, 'dailyReport.sentAt': new Date()}});
     } catch (e) { console.error(`Daily report for ${s.name} failed:`, e.message); }
   }
+}
+
+// Change the report time (dashboard save uses updateSettings; Telegram /reporttime uses this).
+export async function setReportTime(seriesId, value) {
+  const t = normalizeReportTime(value);
+  if (!t) throw Object.assign(new Error('Use a time like 20:00 or 8:30 PM.'), {status: 400});
+  const r = await Series.updateOne({_id: seriesId}, {$set: {'telegram.reportTime': t}});
+  if (!r.matchedCount) throw Object.assign(new Error('Profile not found.'), {status: 404});
+  return {reportTime: t, label: timeLabel(t)};
 }

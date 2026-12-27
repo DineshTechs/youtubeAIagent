@@ -656,7 +656,7 @@ function App(){
  const [ai,setAi]=useState(null),[aiBusy,setAiBusy]=useState(false),[aiMsg,setAiMsg]=useState(''),[aiSavedAt,setAiSavedAt]=useState(null);
  const [seriesList,setSeriesList]=useState([]),[selectedSeriesId,setSelectedSeriesId]=useState(''),[seriesForm,setSeriesForm]=useState({...DEFAULT_PROFILE_FORM});
  const [genSeriesId,setGenSeriesId]=useState('');
- const [tgForm,setTgForm]=useState({botToken:'',enabled:false,commandsEnabled:false,chats:[],events:{},sendVideoOnReady:true}),[tgMsg,setTgMsg]=useState(''),[tgBusy,setTgBusy]=useState(false),[tgFound,setTgFound]=useState(null),[tgManual,setTgManual]=useState(''),[tgCopyFrom,setTgCopyFrom]=useState('');
+ const [tgForm,setTgForm]=useState({botToken:'',enabled:false,commandsEnabled:false,chats:[],events:{},sendVideoOnReady:true,reportTime:'20:00'}),[tgMsg,setTgMsg]=useState(''),[tgBusy,setTgBusy]=useState(false),[tgFound,setTgFound]=useState(null),[tgManual,setTgManual]=useState(''),[tgCopyFrom,setTgCopyFrom]=useState('');
  const [trendIdeas,setTrendIdeas]=useState(null),[trendBusy,setTrendBusy]=useState(false),[trendMsg,setTrendMsg]=useState('');
  const [textModelList,setTextModelList]=useState({provider:'',models:[],msg:''});
  const [restartNeeded,setRestartNeeded]=useState(false);
@@ -878,8 +878,8 @@ function App(){
  // Per-profile Telegram notifications (token is write-only, saved separately).
  const tgAcc={...EMPTY_TG,...(editSeries?.telegram||{})};
  const tgKey=`${selectedSeriesId}|${JSON.stringify(editSeries?.telegram||{})}`;
- useEffect(()=>{setTgForm({botToken:'',enabled:Boolean(tgAcc.enabled),commandsEnabled:Boolean(tgAcc.commandsEnabled),chats:tgAcc.chats||[],events:{...tgAcc.events},sendVideoOnReady:tgAcc.sendVideoOnReady!==false});},[tgKey]);
- const tgDirty=Boolean(selectedSeriesId)&&(Boolean(tgForm.botToken.trim())||tgForm.enabled!==Boolean(tgAcc.enabled)||tgForm.commandsEnabled!==Boolean(tgAcc.commandsEnabled)||tgForm.sendVideoOnReady!==(tgAcc.sendVideoOnReady!==false)||JSON.stringify(tgForm.chats)!==JSON.stringify(tgAcc.chats||[])||JSON.stringify(tgForm.events)!==JSON.stringify(tgAcc.events||{}));
+ useEffect(()=>{setTgForm({botToken:'',enabled:Boolean(tgAcc.enabled),commandsEnabled:Boolean(tgAcc.commandsEnabled),chats:tgAcc.chats||[],events:{...tgAcc.events},sendVideoOnReady:tgAcc.sendVideoOnReady!==false,reportTime:tgAcc.reportTime||'20:00'});},[tgKey]);
+ const tgDirty=Boolean(selectedSeriesId)&&(Boolean(tgForm.botToken.trim())||tgForm.enabled!==Boolean(tgAcc.enabled)||tgForm.commandsEnabled!==Boolean(tgAcc.commandsEnabled)||tgForm.sendVideoOnReady!==(tgAcc.sendVideoOnReady!==false)||JSON.stringify(tgForm.chats)!==JSON.stringify(tgAcc.chats||[])||JSON.stringify(tgForm.events)!==JSON.stringify(tgAcc.events||{})||tgForm.reportTime!==(tgAcc.reportTime||'20:00'));
  const tgSources=seriesList.filter(x=>String(x._id)!==String(selectedSeriesId)&&x.telegram?.hasToken);
  async function tgCall(path,opts,okMsg){setTgBusy(true);setTgMsg('');try{const j=await apiJson(`/telegram/${selectedSeriesId}${path}`,opts,0);if(okMsg)setTgMsg(typeof okMsg==='function'?okMsg(j):okMsg);return j;}catch(e){setTgMsg(e.message);return null;}finally{setTgBusy(false)}}
  async function saveTelegram(){const j=await tgCall('',json('PUT',{...tgForm,botToken:tgForm.botToken.trim()||undefined}),j=>`Telegram settings saved${j.botUsername?` for @${j.botUsername}`:''}.`);if(j)await loadSeries();}
@@ -1147,6 +1147,7 @@ function App(){
            <h5 className="subHead">Send updates for</h5>
            <div className="toggleGrid">{(tgAcc.eventCatalog||[]).map(ev=><Toggle key={ev.id} checked={Boolean(tgForm.events[ev.id])} onChange={v=>setTgForm(f=>({...f,events:{...f.events,[ev.id]:v}}))} label={`${ev.icon} ${ev.label}`}/>)}
              <Toggle checked={tgForm.sendVideoOnReady} onChange={v=>setTgForm(f=>({...f,sendVideoOnReady:v}))} label="Attach the video when it is ready" hint="Up to 50 MB (Telegram bot limit); otherwise a text message is sent."/></div>
+           {tgForm.events.dailyReport&&<Field label="Daily report time" hint="In this profile's time zone. You can also send /reporttime 8:30 pm to the bot."><input type="time" value={tgForm.reportTime} onChange={e=>setTgForm(f=>({...f,reportTime:e.target.value||'20:00'}))}/></Field>}
            <div className="row wrap">
              <button onClick={saveTelegram} disabled={tgBusy||!tgDirty}>{tgBusy?'Working…':'Save Telegram settings'}</button>
              <button className="ghost" onClick={testTelegram} disabled={tgBusy||tgDirty||!tgAcc.hasToken||!tgAcc.chats.length} title={tgDirty?'Save first':''}>Send test</button>

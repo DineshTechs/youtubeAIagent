@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {remainingTopics, needsRefill, cleanNewTopics, refilledQueue, refillInstruction, tooSimilar, REFILL_WHEN_LEFT} from '../src/utils/topicQueue.js';
 import {curveRows, retentionInsight, viralRows} from '../src/utils/insights.js';
-import {localNow, reportDue, formatDailyReport} from '../src/utils/dailyReport.js';
+import {localNow, reportDue, formatDailyReport, parseTimeInput, normalizeReportTime, timeLabel} from '../src/utils/dailyReport.js';
+import {publicSettings} from '../src/services/telegram/telegramFormat.js';
 import {pickNewComments, cleanDrafts, commentButtons, commentMessage, draftInstruction} from '../src/utils/commentDrafts.js';
 import {EVENTS, shouldSend} from '../src/services/telegram/telegramFormat.js';
 import {createBot, COMMANDS} from '../src/services/telegram/botCommands.js';
@@ -56,12 +57,26 @@ test('viewer drop-off curves become rows for the retention skill and one plain s
 });
 
 // ---- 7. Daily report ----
-test('the daily report is due once a day after 09:00 in the profile time zone', () => {
+test('the daily report is due once a day after its time (default 8:00 PM) in the profile time zone', () => {
   const at = iso => new Date(iso);
   assert.deepEqual(localNow('Asia/Kolkata', at('2026-12-27T03:00:00Z')), {day: '2026-12-27', time: '08:30'});
-  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T03:00:00Z')}), null, '08:30 is too early');
-  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T03:31:00Z')}), '2026-12-27');
-  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', now: at('2026-12-27T10:00:00Z')}), null, 'already sent today');
+  // default 20:00 IST = 14:30 UTC
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T14:00:00Z')}), null, '19:30 is too early');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T14:31:00Z')}), '2026-12-27');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-27', now: at('2026-12-27T16:00:00Z')}), null, 'already sent today');
+  // a chosen time
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T03:31:00Z'), at: '09:00'}), '2026-12-27');
+  assert.equal(reportDue({timezone: 'Asia/Kolkata', lastDay: '2026-12-26', now: at('2026-12-27T03:31:00Z'), at: 'nonsense'}), null, 'bad time falls back to 20:00');
+});
+
+test('report time typed in Telegram or saved from the dashboard', () => {
+  for (const [typed, want] of [['8 pm', '20:00'], ['8:30pm', '20:30'], ['8.30 PM', '20:30'], ['20:30', '20:30'], ['12 am', '00:00'], ['12 pm', '12:00'], ['7:05 am', '07:05']]) assert.equal(parseTimeInput(typed), want, typed);
+  for (const bad of ['8', '25:00', '13 pm', 'evening', '']) assert.equal(parseTimeInput(bad), null, bad);
+  assert.equal(normalizeReportTime('9:00'), '09:00');
+  assert.equal(timeLabel('20:00'), '8:00 PM');
+  assert.equal(publicSettings({}).reportTime, '20:00');
+  assert.equal(publicSettings({reportTime: '07:30'}).reportTime, '07:30');
+  assert.ok(COMMANDS.some(c => c.command === 'reporttime'));
 });
 
 test('the report says what happened, with changes since yesterday', () => {

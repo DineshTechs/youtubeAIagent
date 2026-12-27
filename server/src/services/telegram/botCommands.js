@@ -5,7 +5,7 @@
 //   scope: (chatId) => [{id,name,scheduleTime}] profiles on this bot that allow commands from this chat
 import {randomBytes} from 'node:crypto';
 import {parseWhen,formatWhen} from '../autopilot/publishSlots.js';
-import {esc} from './telegramFormat.js';
+import {esc,parseTimeInput,timeLabel,REPORT_TIME} from './telegramFormat.js';
 import {retryableRuns} from '../autopilot/autopilotRules.js';
 
 const STATUS={QUEUED:'Queued',PLANNED:'Planned',SCRIPT_GENERATED:'Script ready',SCRIPT_QA:'Script QA',ASSETS_GENERATING:'Making images',VIDEO_RENDERING:'Rendering',VIDEO_QA:'Video QA',SCENE_REVIEW:'🎞 Scene review',AWAITING_APPROVAL:'⏳ Awaiting approval',APPROVED:'✅ Approved',UPLOADING:'Uploading',SCHEDULED:'🗓 Scheduled',PUBLISHED:'📺 Published',FAILED:'❌ Failed',CANCELLED:'⏹ Cancelled'};
@@ -37,10 +37,11 @@ export const HELP=`<b>YouTube AI Agent bot</b>
 /status — videos being made right now
 /retry — try a failed Autopilot video again
 /report — today's report (videos, views, subscribers, AI use)
+/reporttime <i>8:30 pm</i> — change the daily report time
 /profiles — profiles this chat controls
 /cancel — stop typing a scene change
 Tap a video to send it, approve, upload, schedule, continue, cancel or delete it — or open 🎞 Scenes to change one scene's image or narration and re-render.`;
-export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'retry',description:'Try a failed Autopilot video again'},{command:'report',description:'Daily report: videos, views, AI use'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
+export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'reporttime',description:'Change the daily report time (e.g. 8:30 pm)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'retry',description:'Try a failed Autopilot video again'},{command:'report',description:'Daily report: videos, views, AI use'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
 
 const short=(s,n)=>{s=String(s||'Untitled video');return s.length>n?`${s.slice(0,n-1)}…`:s;};
 const ago=(d,now)=>{const s=Math.max(0,(now-new Date(d).getTime())/1000);return s<3600?`${Math.max(1,Math.round(s/60))} min ago`:s<86400?`${Math.round(s/3600)} h ago`:`${Math.round(s/86400)} d ago`;};
@@ -274,6 +275,17 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       for(const p of profiles){
         try{const r=await api('GET',`/reports/${p.id}/daily`);await tg.send(chatId,r.html);}
         catch(e){await tg.send(chatId,`Report for ${esc(p.name)} failed: ${esc(e.message)}`);}
+      }
+      return;
+    }
+    // /reporttime (27 Dec 2026): show or change when the daily report is sent.
+    if(cmd==='reporttime'){
+      if(!args){const rows=[];for(const p of profiles){let t=REPORT_TIME;try{t=(await api('GET',`/telegram/${p.id}`)).reportTime||REPORT_TIME;}catch{}rows.push(`• <b>${esc(p.name)}</b>: ${esc(timeLabel(t))}`);}return tg.send(chatId,`Daily report time:\n${rows.join('\n')}\n\nChange it with e.g. <code>/reporttime 8:30 pm</code> or <code>/reporttime 21:00</code>.`);}
+      const t=parseTimeInput(args);
+      if(!t)return tg.send(chatId,'I could not read that time. Try <code>/reporttime 8 pm</code>, <code>/reporttime 8:30 pm</code> or <code>/reporttime 20:30</code>.');
+      for(const p of profiles){
+        try{const r=await api('PUT',`/reports/${p.id}/time`,{reportTime:t});await tg.send(chatId,`📊 Daily report for <b>${esc(p.name)}</b> will now come at <b>${esc(r.label)}</b> (profile time zone).`);}
+        catch(e){await tg.send(chatId,`Could not change the time for ${esc(p.name)}: ${esc(e.message)}`);}
       }
       return;
     }

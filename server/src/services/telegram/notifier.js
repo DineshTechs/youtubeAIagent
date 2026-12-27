@@ -9,7 +9,7 @@ import Story from '../../models/Story.js';
 import Series from '../../models/Series.js';
 import {encryptSecret,decryptSecret} from '../secretBox.js';
 import {resolveVideoProfiles} from '../videoProfiles.js';
-import {EVENTS,eventSettings,esc,formatMessage,shouldSend,publicSettings} from './telegramFormat.js';
+import {EVENTS,eventSettings,esc,formatMessage,shouldSend,publicSettings,normalizeReportTime} from './telegramFormat.js';
 import {sendMessage,sendVideo,sendImage,sendAudio,sendMediaGroup,getMe,getUpdates,chatsFromUpdates,validToken,MAX_VIDEO_BYTES} from './telegramApi.js';
 import {seenChats,isPolling,refreshBots} from './botRunner.js';
 
@@ -51,6 +51,7 @@ export async function updateSettings(seriesId,input={}){
   if(typeof input.sendVideoOnReady==='boolean')set.sendVideoOnReady=input.sendVideoOnReady;
   if(typeof input.commandsEnabled==='boolean')set.commandsEnabled=input.commandsEnabled;
   if(input.events&&typeof input.events==='object')set.events=Object.fromEntries(Object.entries(input.events).filter(([k,v])=>EVENT_IDS.has(k)&&typeof v==='boolean'));
+  if(input.reportTime!==undefined){const t=normalizeReportTime(input.reportTime);if(!t)throw httpError('Daily report time must look like 20:00.');set.reportTime=t;}
   if(Array.isArray(input.chats))set.chats=input.chats.map(c=>({chatId:String(c?.chatId??'').trim(),title:String(c?.title||'').slice(0,120),type:String(c?.type||'')})).filter(c=>/^-?\d{3,20}$/.test(c.chatId)).slice(0,20);
   set.lastError='';
   await patch(s._id,set);

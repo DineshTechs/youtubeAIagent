@@ -13,12 +13,26 @@ export const EVENTS=[
   {id:'uploadFailed',label:'YouTube upload failed',icon:'⚠️',default:true},
   {id:'autopilot',label:'Autopilot problems (failed or needs attention)',icon:'🤖',default:true},
   // 27 Dec 2026
-  {id:'dailyReport',label:'Daily report at 09:00 (videos, views, subscribers, AI use)',icon:'📊',default:true},
+  {id:'dailyReport',label:'Daily report (videos, views, subscribers, AI use)',icon:'📊',default:true},
   {id:'topics',label:'Topic queue refilled automatically',icon:'🗂',default:true},
   {id:'comments',label:'New viewer comments with a reply to approve',icon:'💬',default:true}
 ];
 const EVENT_IDS=new Set(EVENTS.map(e=>e.id));
 export function eventSettings(saved={}){return Object.fromEntries(EVENTS.map(e=>[e.id,typeof saved?.[e.id]==='boolean'?saved[e.id]:e.default]));}
+
+// Daily report time (27 Dec 2026): "HH:MM" 24-hour in the profile's time zone; default 8:00 PM.
+export const REPORT_TIME='20:00';
+export function normalizeReportTime(v){const m=/^(\d{1,2}):(\d{2})$/.exec(String(v??'').trim());if(!m)return null;const h=+m[1],mi=+m[2];return h<24&&mi<60?`${String(h).padStart(2,'0')}:${m[2]}`:null;}
+export const reportTimeOf=doc=>normalizeReportTime(doc?.reportTime)||REPORT_TIME;
+// Typed in Telegram: "20:30", "8 pm", "8:30pm", "8.30 PM".
+export function parseTimeInput(v){
+  const m=/^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?$/i.exec(String(v??'').trim().replace(/\s+/g,' '));
+  if(!m)return null;let h=+m[1];const mi=m[2]?+m[2]:0;const ap=(m[3]||'').toLowerCase();
+  if(ap){if(h<1||h>12)return null;if(ap==='pm'&&h!==12)h+=12;if(ap==='am'&&h===12)h=0;}
+  else if(!m[2])return null;
+  return normalizeReportTime(`${h}:${String(mi).padStart(2,'0')}`);
+}
+export function timeLabel(t){const n=normalizeReportTime(t);if(!n)return '';let [h,mi]=n.split(':').map(Number);const ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mi).padStart(2,'0')} ${ap}`;}
 
 export const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const TITLES={queued:'Video creation started',ready:'Ready for review',failed:'Generation failed',cancelled:'Generation cancelled',retried:'Generation continued',approved:'Video approved',deleted:'Video deleted',uploaded:'Uploaded to YouTube',uploadFailed:'YouTube upload failed',autopilot:'Autopilot needs attention',dailyReport:'Daily report',topics:'Topic queue',comments:'New comment'};
@@ -50,6 +64,6 @@ export function publicSettings(doc={}){
   const d=doc||{};
   return {enabled:Boolean(d.enabled),hasToken:Boolean(d.botToken),tokenUnreadable:Boolean(d.botToken)&&!decryptSecret(d.botToken),botUsername:d.botUsername||'',
     chats:(d.chats||[]).map(c=>({chatId:String(c.chatId),title:c.title||'',type:c.type||''})),events:eventSettings(d.events),eventCatalog:EVENTS.map(({id,label,icon})=>({id,label,icon})),
-    sendVideoOnReady:d.sendVideoOnReady!==false,commandsEnabled:d.commandsEnabled===true,lastError:d.lastError||'',lastSentAt:d.lastSentAt||null};
+    sendVideoOnReady:d.sendVideoOnReady!==false,reportTime:reportTimeOf(d),commandsEnabled:d.commandsEnabled===true,lastError:d.lastError||'',lastSentAt:d.lastSentAt||null};
 }
 
