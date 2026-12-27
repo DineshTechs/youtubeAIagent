@@ -22,6 +22,7 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
+import {reviseScript,revisionRecheck} from '../utils/scriptRevision.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
 import {channelInsights} from '../services/analytics/analyticsService.js';
@@ -282,6 +283,21 @@ async function runJob(job){
         if(junkAfter.junk){await topicFailed('junk after hook repair');throw new Error(`Script rejected after removing the repeated hook: ${junkAfter.reasons.join('; ')}.`);}
         qa=await traceStage(jobId,'SCRIPT_QA_RECHECK',{title:storyData?.title,sceneCount:storyData.scenes.length,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile,focus:FLOW_RECHECK}),{provider:job.payload?.aiProvider||'active'});
         await updateJob(jobId,22,'SCRIPT_QA',`Script QA recheck ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}) after removing the repeated hook.`);
+      }
+      // Still failing (27 Dec 2026): the same AI fixes exactly the problems the check named,
+      // keeping the story, and the whole check runs again (once). Only then is the script thrown away.
+      if(!qa.pass){
+        const problems=(qa.notes||[]).slice(0,10), reviseSeconds=job.payload?.durationSec||engStory.targetSeconds||55;
+        await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Quality check failed (${qa.score ?? 'n/a'}): ${problems.join('; ').slice(0,300)}. Fixing exactly these problems in the same script, then checking it again.`}}});
+        const rev=await reviseScript({provider:aiProvider,story:storyData,problems,language:channelProfile.language,maxSeconds:reviseSeconds});
+        if(!rev.revised)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`The script could not be fixed: ${rev.why}.`}}});
+        else{
+          storyData=rev.story;
+          openingHookResult=applyOpeningHook(storyData,requestedLanguage);
+          ensureClosingLine(storyData,channelProfile.characters);
+          qa=await traceStage(jobId,'SCRIPT_QA_REVISED',{title:storyData?.title,sceneCount:storyData.scenes.length,fixed:problems},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile,focus:revisionRecheck(problems)}),{provider:job.payload?.aiProvider||'active'});
+          await updateJob(jobId,22,'SCRIPT_QA',`Script QA after fixing ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}).`);
+        }
       }
       if(!qa.pass){await topicFailed('script QA');throw new Error(`Script QA failed: ${(qa.notes||[]).join('; ')}`);}
       await advanceTopic();

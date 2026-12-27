@@ -14,12 +14,16 @@ export function sceneCountFor(maxSeconds = 60) {
 
 export function sceneRule(maxSeconds = 60) {
   const {min, max} = sceneCountFor(maxSeconds);
-  return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene), so the picture changes often; ${NARRATION_RULE}`;
+  return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene), so the picture changes often; ${NARRATION_RULE}; ${STORY_MUSTS}`;
 }
 
 // 26 Dec 2026: a script came out as short notes ("वेतन ₹35,000.", "दूसरा दिन, भाई का नंबर भी
 // अनुत्तरित रहा.") – complete, but nothing explained. Every script AI gets this rule.
 export const NARRATION_RULE = 'Narrate like a storyteller talking to one viewer, never like notes: every scene is one or two complete spoken sentences joined with natural connecting words (in Hindi: क्योंकि, फिर, तभी, लेकिन, इसलिए), and it explains what happened, why it matters and how the person felt. Never write bare fragments such as a number on its own or a list of facts';
+
+// 27 Dec 2026: scripts kept failing the quality check on points the script AI was never
+// told about (no one-sentence truth, the hook said again later). Now it is told up front.
+export const STORY_MUSTS = 'say the hook only once (never repeat or reword it in a later scene); state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; never say the same idea twice';
 
 export const HOOK_RULE = 'a single hook of 3-9 spoken words (under 10 words, one sentence) that can be said within 3 seconds';
 

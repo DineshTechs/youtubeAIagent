@@ -215,3 +215,26 @@ test('a quality-check failure for other reasons is not "repaired"', async () => 
   assert.equal(run.items[0].output.qa.pass, false);
   await fs.rm(dir, {recursive: true, force: true});
 });
+
+// 27 Dec 2026: a failed check gets the same script fixed and checked again, instead of a new story.
+test('a failed quality check: the same script is fixed for exactly those problems, then checked again', async () => {
+  const dir = await tmp(); const checks = []; const fixes = [];
+  const deps = fakeDeps(dir);
+  const base = deps.textProvider;
+  deps.textProvider = async id => {
+    const p = await base(id);
+    return {...p,
+      generateJson: async (ins, input, label) => { if (label !== 'story generation revision') return p.generateJson ? p.generateJson(ins, input, label) : {}; fixes.push(input.problems); return {hook: input.hook, scenes: input.scenes.map((s, i) => ({...s, narration: i === input.scenes.length - 2 ? `${s.narration} कड़वी सच्चाई यह है कि मुसीबत में ही अपनों की पहचान होती है।` : s.narration}))}; },
+      qualityCheck: async a => { checks.push(a.focus || ''); return checks.length === 1 ? {pass: false, score: 45, notes: ['Missing explicit harsh truth statement in one sentence']} : {pass: true, score: 84, notes: []}; }};
+  };
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order', skills: false})).id);
+  assert.deepEqual(fixes, [['Missing explicit harsh truth statement in one sentence']]);
+  assert.equal(checks.length, 2);
+  assert.match(checks[1], /revised to fix: Missing explicit harsh truth/);
+  const qa = run.items[0].stages.find(s => s.name === 'Quality check');
+  assert.match(qa.detail, /Fixed exactly these problems in the same script and checked it again: passed \(score 84\)/);
+  assert.equal(run.items[0].output.qa.pass, true);
+  assert.ok(run.items[0].output.scenes.some(s => s.narration.includes('कड़वी सच्चाई यह है')));
+  await fs.rm(dir, {recursive: true, force: true});
+});

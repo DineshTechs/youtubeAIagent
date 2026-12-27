@@ -1,0 +1,59 @@
+// When the quality check fails a script (27 Dec 2026): instead of throwing it away and writing
+// a different story (which then failed in a new way, again and again), the same AI gets the
+// script plus the exact problems and fixes only those, keeping the story. The whole quality
+// check then runs again. Used by the worker and the Test AI tab.
+import {expectedWords, scriptJunk} from './scriptShape.js';
+
+export const REVISION_LABEL = 'story generation revision';
+
+export function revisionInstruction({language = 'Hindi', maxSeconds = 60} = {}) {
+  const words = expectedWords(maxSeconds, language);
+  return [
+    'You are the script editor for a short YouTube story video.',
+    'The script in INPUT failed its quality check for the reasons listed in "problems". Fix every listed problem with the smallest changes that do it.',
+    `Keep everything that already works: the same story, people, facts, numbers, language (${language}), scene order, and each scene's visualPrompt (change a visualPrompt only if that scene's subject or action changes). Do not shorten scenes that have no problem.`,
+    'Rules the fixed script must follow: the hook is said once, as the first words of scene 1, and is never repeated or reworded later; the core truth or lesson is said plainly in exactly one sentence; every scene is told in connected spoken sentences that explain what happens, why, and how the person feels (not notes); the last scene gives a practical takeaway; no idea or sentence is said twice.',
+    `Keep the whole narration within ${maxSeconds} seconds (about ${words} spoken words at most).`,
+    'Return ONLY JSON: {"hook": string, "scenes": [{"sceneNumber": number, "durationSec": number, "narration": string, "visualPrompt": string, "onScreenText": string}]} with every scene of the fixed script, in order.'
+  ].join('\n');
+}
+
+export function revisionInput(story = {}, problems = []) {
+  return {
+    problems: (Array.isArray(problems) ? problems : [problems]).map(p => String(p || '').trim()).filter(Boolean).slice(0, 10),
+    title: story.title || '',
+    hook: story.hook || '',
+    scenes: (story.scenes || []).map((s, i) => ({sceneNumber: s.sceneNumber || i + 1, durationSec: s.durationSec || null, narration: s.narration || '', visualPrompt: s.visualPrompt || '', onScreenText: s.onScreenText || ''}))
+  };
+}
+
+// The AI's answer merged onto the script: unknown fields of a scene are kept from the old scene.
+export function applyRevision(story = {}, answer = {}) {
+  const scenes = Array.isArray(answer?.scenes) ? answer.scenes : Array.isArray(answer?.story?.scenes) ? answer.story.scenes : Array.isArray(answer?.script?.scenes) ? answer.script.scenes : null;
+  if (!scenes?.length) return {ok: false, why: 'the fixed script had no scenes'};
+  const old = story.scenes || [];
+  const merged = scenes.map((s, i) => {
+    const o = old.find(x => Number(x.sceneNumber) === Number(s?.sceneNumber)) || old[i] || {};
+    return {...o, sceneNumber: i + 1, narration: String(s?.narration || '').trim(), visualPrompt: String(s?.visualPrompt || o.visualPrompt || '').trim(), durationSec: Number(s?.durationSec) || o.durationSec || 7, onScreenText: s?.onScreenText ?? o.onScreenText ?? ''};
+  });
+  if (merged.some(s => !s.narration)) return {ok: false, why: 'a fixed scene had no narration'};
+  const hook = String(answer?.hook || answer?.story?.hook || story.hook || '').trim();
+  return {ok: true, story: {...story, hook, scenes: merged, script: merged.map(s => s.narration).join(' ')}};
+}
+
+// Asks the AI for the fixed script. Returns {revised, story, why}; the caller checks it again.
+export async function reviseScript({provider, story, problems, language, maxSeconds}) {
+  if (typeof provider?.generateJson !== 'function') return {revised: false, story, why: 'this AI cannot fix scripts'};
+  let answer;
+  try { answer = await provider.generateJson(revisionInstruction({language, maxSeconds}), revisionInput(story, problems), REVISION_LABEL); }
+  catch (e) { return {revised: false, story, why: `could not fix it (${String(e?.message || e).slice(0, 200)})`}; }
+  const r = applyRevision(story, answer);
+  if (!r.ok) return {revised: false, story, why: r.why};
+  const junk = scriptJunk(r.story, {targetSeconds: maxSeconds, language});
+  if (junk.junk) return {revised: false, story, why: `the fixed script was unusable (${junk.reasons.join('; ')})`};
+  return {revised: true, story: r.story, why: ''};
+}
+
+export function revisionRecheck(problems = []) {
+  return `This script was just revised to fix: ${(Array.isArray(problems) ? problems : [problems]).join('; ').slice(0, 600)}. Check that those problems are really fixed and that the story still flows naturally: scene 1 opens with the hook, each scene leads into the next, nothing is missing or abrupt, and nothing is said twice.`;
+}

@@ -22,6 +22,7 @@ import {cleanSearchPhrase, ensurePhraseInTitle} from '../../utils/searchTitle.js
 import {buildVisualDirectorInstruction, normalizeVisualPlan, castForScene} from '../../utils/visualPlan.js';
 import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils/imagePrompt.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
+import {reviseScript, revisionRecheck} from '../../utils/scriptRevision.js';
 
 export const KINDS = ['script', 'pictures', 'voice'];
 export const MODES = ['order', 'one', 'each'];
@@ -151,6 +152,20 @@ export function createAiTestRunner(deps) {
     });
     let qa = null;
     if (!quick) {
+      // Mirrors the worker (27 Dec 2026): a failed check gets one fix of exactly its problems, then a full recheck.
+      const fixAndRecheck = async (s, failed, before) => {
+        const problems = (failed?.notes || []).slice(0, 10);
+        const rev = await reviseScript({provider, story, problems, language, maxSeconds: seconds});
+        const firstLine = `${before ? `${before} ` : ''}Check failed (score ${failed?.score ?? 'n/a'}: ${problems.map(n => clip(n, 120)).join(' · ')}).`;
+        if (!rev.revised) { s.status = 'warning'; s.detail = `${firstLine} The script could not be fixed: ${rev.why}. A real video would throw this script away and write a new one.`; return failed; }
+        Object.assign(story, {hook: rev.story.hook, scenes: rev.story.scenes, script: rev.story.script});
+        applyOpeningHook(story, language);
+        ensureClosingLine(story, channelProfile.characters);
+        const again = await provider.qualityCheck({story, series, channelProfile: profile, focus: revisionRecheck(problems)});
+        s.status = again?.pass ? 'done' : 'warning';
+        s.detail = `${firstLine} Fixed exactly these problems in the same script and checked it again: ${again?.pass ? 'passed' : 'failed — a real video would throw this script away and write a new one'} (score ${again?.score ?? 'n/a'}).${!again?.pass && (again?.notes || []).length ? ` ${(again.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
+        return again;
+      };
       qa = await stage(run, item, 'Quality check', async s => {
         let out = await provider.qualityCheck({story, series, channelProfile: profile});
         const changed = String(story.hook || '').trim() !== originalHook || story.scenes?.[0]?.narration !== beforeHook.scene1;
@@ -159,10 +174,12 @@ export function createAiTestRunner(deps) {
         if (!out?.pass && mentionsHookRepeat(out?.notes) && story.scenes?.[0]?.narration !== scene1Before) {
           const first = out;
           out = await provider.qualityCheck({story, series, channelProfile: profile, focus: FLOW_RECHECK});
+          if (!out?.pass) return fixAndRecheck(s, out, `First check failed (score ${first?.score ?? 'n/a'}); the repeated hook was removed and the script was checked again, including its flow: failed (score ${out?.score ?? 'n/a'}).`);
           s.status = out?.pass ? 'done' : 'warning';
           s.detail = `First check failed (score ${first?.score ?? 'n/a'}: ${(first?.notes || []).map(n => clip(n, 120)).join(' · ')}). The repeated hook was removed (scene 1 put back as the script wrote it) and the script was checked again, including its flow: ${out?.pass ? 'passed' : 'failed — a real video would throw this script away and write a new one'} (score ${out?.score ?? 'n/a'}).${(out?.notes || []).length ? ` ${(out.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
           return out;
         }
+        if (!out?.pass) return fixAndRecheck(s, out, '');
         s.status = out?.pass ? 'done' : 'warning';
         s.detail = `${out?.pass ? 'Passed' : 'Failed: a real video would throw this script away and write a new one'} (score ${out?.score ?? 'n/a'}).${(out?.notes || []).length ? ` ${(out.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
         return out;
