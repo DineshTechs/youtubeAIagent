@@ -21,10 +21,10 @@ export default function AiUsageCard({api}) {
     return () => { live = false; };
   }, [days]);
   const t = data?.totals;
-  const cells = r => [n(r.calls), n(r.input), n(r.output), r.thinking ? n(r.thinking) : '—'];
+  const cells = r => [n(r.calls), n(r.input), n(r.output), r.thinking ? n(r.thinking) : '—', r.neurons ? `≈${n(r.neurons)}` : '—'];
   return <section className="card aiUsage">
     <div className="cardHead">
-      <div><span className="eyebrow">AI USE</span><h3>AI token usage</h3><p className="muted small">Input and output tokens of every AI call, as each AI's API counted them. Thinking tokens are extra output some AIs use to reason.</p></div>
+      <div><span className="eyebrow">AI USE</span><h3>AI token usage</h3><p className="muted small">Input and output tokens of every AI call, as each AI's API counted them. Thinking tokens are extra output some AIs use to reason. Cloudflare counts “neurons” instead (pictures, speech-to-text, its text AIs): worked out from its published rates; 10,000 a day are free.</p></div>
       <select value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Period">{PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}</select>
     </div>
     {error ? <p className="videoError">{error}</p> : null}
@@ -35,15 +35,16 @@ export default function AiUsageCard({api}) {
         <div className="stat"><small>Input tokens</small><strong>{n(t.input)}</strong></div>
         <div className="stat"><small>Output tokens</small><strong>{n(t.output)}</strong></div>
         <div className="stat"><small>Thinking tokens</small><strong>{n(t.thinking)}</strong></div>
+        <div className="stat"><small>Cloudflare neurons</small><strong>≈{n(t.neurons)}</strong></div>
       </div>
       {t.calls ? <>
         <h4 className="subHead">By AI</h4>
-        <Table head={['AI and model', 'Calls', 'Input', 'Output', 'Thinking']} rows={data.byProvider.map(r => [`${r.provider}${r.model ? ` · ${r.model}` : ''}`, ...cells(r)])}/>
+        <Table head={['AI and model', 'Calls', 'Input', 'Output', 'Thinking', 'Neurons']} rows={data.byProvider.map(r => [`${r.provider}${r.model ? ` · ${r.model}` : ''}`, ...cells(r)])}/>
         <h4 className="subHead">By task</h4>
-        <Table head={['Task', 'Calls', 'Input', 'Output', 'Thinking']} rows={data.byTask.map(r => [r.task, ...cells(r)])}/>
+        <Table head={['Task', 'Calls', 'Input', 'Output', 'Thinking', 'Neurons']} rows={data.byTask.map(r => [r.task, ...cells(r)])}/>
         {data.byVideo.length ? <><h4 className="subHead">By video (latest)</h4>
-          <Table head={['Video', 'Calls', 'Input', 'Output', 'Thinking']} rows={data.byVideo.map(r => [r.title, ...cells(r)])}/></> : null}
-        {data.tests.calls ? <p className="muted small">Test AI tab: {n(data.tests.calls)} calls, {n(data.tests.input)} input and {n(data.tests.output)} output tokens.</p> : null}
+          <Table head={['Video', 'Calls', 'Input', 'Output', 'Thinking', 'Neurons']} rows={data.byVideo.map(r => [r.title, ...cells(r)])}/></> : null}
+        {data.tests.calls ? <p className="muted small">Test AI tab: {n(data.tests.calls)} calls, {n(data.tests.input)} input and {n(data.tests.output)} output tokens{data.tests.neurons ? `, ≈${n(data.tests.neurons)} neurons` : ''}.</p> : null}
       </> : <p className="muted small">No AI calls recorded in this period yet. Counting starts with this update; earlier videos have no token data.</p>}
     </> : null}
   </section>;

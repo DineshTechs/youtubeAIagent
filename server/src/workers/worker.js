@@ -10,7 +10,7 @@ import Video from '../models/Video.js';
 import GenerationJob from '../models/GenerationJob.js';
 import {getActiveProvider, getAISettings, getMediaSettings, mediaChain, mediaOverride} from '../services/ai/index.js';
 import {aiEvents,stopScope,usageJobScope} from '../services/ai/aiEvents.js';
-import {tokenLine,fmtTokens} from '../services/ai/tokenUsage.js';
+import {tokenLine,fmtTokens,usageSummaryLine} from '../services/ai/tokenUsage.js';
 import {env} from '../config/env.js';
 import {generateImage,generateSpeech,currentSpeechVoice,lastImageProvider} from '../services/media/openaiMedia.js';
 import {speechSignature,readNarrationNote,writeNarrationNote,canReuseNarration,reuseProblem} from '../services/media/narrationReuse.js';
@@ -131,7 +131,7 @@ async function runJob(job){
   const onAiProgress=e=>{if(e?.testId)return;GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
   aiEvents.on('progress',onAiProgress);
   // Each AI call's tokens: a log line, and added to the job's total (26 Dec 2026).
-  const onAiUsage=e=>{if(e?.testId||String(e?.jobId||'')!==String(jobId))return;GenerationJob.findByIdAndUpdate(jobId,{$inc:{'tokenUsage.input':e.input||0,'tokenUsage.output':e.output||0,'tokenUsage.thinking':e.thinking||0,'tokenUsage.calls':1},$push:{logs:{at:new Date(),level:'info',message:tokenLine(e)}}}).catch(()=>{});};
+  const onAiUsage=e=>{if(e?.testId||String(e?.jobId||'')!==String(jobId))return;GenerationJob.findByIdAndUpdate(jobId,{$inc:{'tokenUsage.input':e.input||0,'tokenUsage.output':e.output||0,'tokenUsage.thinking':e.thinking||0,'tokenUsage.neurons':e.neurons||0,'tokenUsage.calls':1},$push:{logs:{at:new Date(),level:'info',message:tokenLine(e)}}}).catch(()=>{});};
   aiEvents.on('usage',onAiUsage);
   const attempt=Number(job.retryCount||0);
   let video=null;
@@ -914,7 +914,7 @@ async function runJob(job){
     }
   }finally{
     aiEvents.off('progress',onAiProgress);aiEvents.off('usage',onAiUsage);busy=false;currentJobId=null;
-    GenerationJob.findById(jobId).select('tokenUsage').lean().then(j=>{const t=j?.tokenUsage;if(t?.calls)return GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`AI tokens for this video: ${fmtTokens(t.input)} in / ${fmtTokens(t.output)} out${t.thinking?` (+${fmtTokens(t.thinking)} thinking)`:''}, over ${t.calls} AI calls.`}}});}).catch(()=>{});
+    GenerationJob.findById(jobId).select('tokenUsage').lean().then(j=>{const t=j?.tokenUsage;if(t?.calls)return GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`AI use for this video: ${usageSummaryLine(t)}.`}}});}).catch(()=>{});
   }
 }
 

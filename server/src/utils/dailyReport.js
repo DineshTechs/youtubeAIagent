@@ -2,6 +2,7 @@
 import {esc, REPORT_TIME, normalizeReportTime, parseTimeInput, timeLabel} from '../services/telegram/telegramFormat.js';
 
 export {REPORT_TIME, normalizeReportTime, parseTimeInput, timeLabel};
+import {FREE_NEURONS_PER_DAY, neuronUsd} from './neurons.js';
 const fmt = n => Number(n || 0).toLocaleString('en-IN');
 const delta = (now, before) => before == null || now == null ? '' : ` (${now - before >= 0 ? '+' : ''}${fmt(now - before)} since yesterday)`;
 
@@ -30,11 +31,16 @@ export function formatDailyReport(d = {}) {
   if (d.subs != null) lines.push(`👥 Subscribers: <b>${fmt(d.subs)}</b>${delta(d.subs, d.subsBefore)}`);
   const tok = (d.tokens || []).filter(t => t.calls);
   if (tok.length) {
-    const total = tok.reduce((a, t) => ({input: a.input + t.input, output: a.output + t.output, calls: a.calls + t.calls}), {input: 0, output: 0, calls: 0});
-    lines.push(`🤖 AI tokens: <b>${fmt(total.input)}</b> in / <b>${fmt(total.output)}</b> out over ${fmt(total.calls)} calls`);
-    for (const t of tok.slice(0, 4)) lines.push(`   • ${esc(t.provider)}: ${fmt(t.input)} in / ${fmt(t.output)} out${t.thinking ? ` (+${fmt(t.thinking)} thinking)` : ''}`);
+    const total = tok.reduce((a, t) => ({input: a.input + t.input, output: a.output + t.output, neurons: a.neurons + (t.neurons || 0), calls: a.calls + t.calls}), {input: 0, output: 0, neurons: 0, calls: 0});
+    lines.push(`🤖 AI use: <b>${fmt(total.input)}</b> tokens in / <b>${fmt(total.output)}</b> out${total.neurons ? ` · ⚡ <b>≈${fmt(Math.round(total.neurons))}</b> neurons` : ''} over ${fmt(total.calls)} calls`);
+    for (const t of tok.slice(0, 5)) lines.push(`   • ${esc(t.provider)}: ${t.input || t.output ? `${fmt(t.input)} in / ${fmt(t.output)} out${t.thinking ? ` (+${fmt(t.thinking)} thinking)` : ''}` : ''}${t.neurons ? `${t.input || t.output ? ' · ' : ''}≈${fmt(Math.round(t.neurons))} neurons` : ''}`);
   }
-  if (d.testTokens?.calls) lines.push(`🧪 Test AI tab: ${fmt(d.testTokens.input)} in / ${fmt(d.testTokens.output)} out`);
+  for (const v of (d.perVideo || []).slice(0, 5)) lines.push(`   🎬 ${esc(String(v.title).slice(0, 60))}: ${fmt(v.input)} in / ${fmt(v.output)} out${v.neurons ? ` · ≈${fmt(Math.round(v.neurons))} neurons` : ''}`);
+  if (d.testTokens?.calls) lines.push(`🧪 Test AI tab: ${fmt(d.testTokens.input)} in / ${fmt(d.testTokens.output)} out${d.testTokens.neurons ? ` · ≈${fmt(Math.round(d.testTokens.neurons))} neurons` : ''}`);
+  if (d.cfNeuronsToday) {
+    const used = Math.round(d.cfNeuronsToday), over = Math.max(0, used - FREE_NEURONS_PER_DAY);
+    lines.push(`⚡ Cloudflare today (all profiles, resets 5:30 AM IST): <b>≈${fmt(used)}</b> of ${fmt(FREE_NEURONS_PER_DAY)} free neurons${over ? ` — ≈${fmt(over)} over, ≈$${neuronUsd(over).toFixed(3)}` : ` (${Math.round(used / FREE_NEURONS_PER_DAY * 100)}%)`}`);
+  }
   if (d.comments && (d.comments.pending || d.comments.posted)) lines.push(`💬 Comment replies: ${fmt(d.comments.posted)} posted · ${fmt(d.comments.pending)} waiting for you`);
   if (d.topicsLeft != null) lines.push(`🗂 Topics left in the queue: <b>${fmt(d.topicsLeft)}</b>${d.topicsLeft < 5 ? ' (refilling automatically)' : ''}`);
   if (d.nextSlots?.length) lines.push(`🗓 Next Autopilot videos: ${d.nextSlots.map(esc).join(', ')}`);

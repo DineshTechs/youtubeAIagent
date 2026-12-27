@@ -345,13 +345,13 @@ export function createAiTestRunner(deps) {
     if (!input.seriesId) throw Object.assign(new Error('Choose a channel profile.'), {status: 400});
     const mode = MODES.includes(input.mode) ? input.mode : 'order';
     const targets = targetsFor({kind, mode, provider: input.provider}, await deps.options());
-    const run = {id: `t${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, kind, mode, status: 'running', startedAt: Date.now(), stopRequested: false, input: {seriesId: String(input.seriesId), topic: clip(input.topic, 300), skills: input.skills !== false, scenes: input.scenes, text: input.text, fromRun: input.fromRun || null}, items: targets.map((t, i) => ({key: `${i + 1}-${t.id}`.replace(/[^a-z0-9-]/gi, ''), target: t, status: 'waiting', stages: [], log: [], tokens: {input: 0, output: 0, thinking: 0, calls: 0}}))};
+    const run = {id: `t${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`, kind, mode, status: 'running', startedAt: Date.now(), stopRequested: false, input: {seriesId: String(input.seriesId), topic: clip(input.topic, 300), skills: input.skills !== false, scenes: input.scenes, text: input.text, fromRun: input.fromRun || null}, items: targets.map((t, i) => ({key: `${i + 1}-${t.id}`.replace(/[^a-z0-9-]/gi, ''), target: t, status: 'waiting', stages: [], log: [], tokens: {input: 0, output: 0, thinking: 0, neurons: 0, calls: 0}}))};
     runs.set(run.id, run);
     await prune();
     const onProgress = e => { if (e?.testId === run.id && run.current) { run.current.log.push({at: e.at || new Date(), level: e.level || 'info', message: clip(e.message, 400)}); if (run.current.log.length > 200) run.current.log.shift(); } };
     aiEvents.on('progress', onProgress);
     // Tokens of each AI call in this test: added to the AI being tested, and shown as a message.
-    const onUsage = e => { if (e?.testId !== run.id || !run.current) return; const t = run.current.tokens; t.input += e.input || 0; t.output += e.output || 0; t.thinking += e.thinking || 0; t.calls += 1; run.current.log.push({at: e.at || new Date(), level: 'info', message: tokenLine(e)}); };
+    const onUsage = e => { if (e?.testId !== run.id || !run.current) return; const t = run.current.tokens; t.input += e.input || 0; t.output += e.output || 0; t.thinking += e.thinking || 0; t.neurons = (t.neurons || 0) + (e.neurons || 0); t.calls += 1; run.current.log.push({at: e.at || new Date(), level: 'info', message: tokenLine(e)}); };
     aiEvents.on('usage', onUsage);
     progressScope.run(run.id, () => stopScope.run(() => run.stopRequested, () => execute(run)))
       .then(() => { run.status = run.stopRequested ? 'stopped' : 'done'; })

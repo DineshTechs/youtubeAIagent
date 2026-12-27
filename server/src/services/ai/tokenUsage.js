@@ -6,6 +6,7 @@
 // recordTokens() sends a 'usage' event (with the test or job it belongs to); the usage log
 // saves it, the worker writes it into the job log and the Test tab adds it to the test.
 import {aiEvents, progressScope, usageJobScope} from './aiEvents.js';
+import {textNeurons} from '../../utils/neurons.js';
 
 const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
 
@@ -49,7 +50,16 @@ export function taskOf(label = '') {
 export function recordTokens({provider, model = '', label = '', raw}) {
   const t = tokenUsageFrom(raw);
   if (!t) return null;
-  const event = {provider: String(provider || 'AI'), model: String(model || ''), label: String(label || ''), task: taskOf(label), ...t, at: new Date()};
+  const neurons = /cloudflare/i.test(String(provider)) ? textNeurons(model, t.input, t.output) : 0;
+  return emitUsage({provider, model, label, ...t, neurons});
+}
+// Calls that are not counted in tokens (Cloudflare pictures, speech-to-text): neurons only.
+export function recordNeurons({provider = 'Cloudflare Workers AI', model = '', label = '', neurons = 0}) {
+  if (!(Number(neurons) > 0)) return null;
+  return emitUsage({provider, model, label, input: 0, output: 0, thinking: 0, neurons});
+}
+function emitUsage({provider, model, label, input = 0, output = 0, thinking = 0, neurons = 0}) {
+  const event = {provider: String(provider || 'AI'), model: String(model || ''), label: String(label || ''), task: taskOf(label), input, output, thinking, neurons: Math.round((Number(neurons) || 0) * 100) / 100, at: new Date()};
   const testId = progressScope.getStore(); const jobId = usageJobScope.getStore();
   if (testId) event.testId = testId;
   if (jobId) event.jobId = jobId;
@@ -58,6 +68,16 @@ export function recordTokens({provider, model = '', label = '', raw}) {
 }
 
 export const fmtTokens = n => Number(n || 0).toLocaleString('en-IN');
+export const fmtNeurons = n => (Number(n) || 0) < 10 && Number(n) > 0 ? (Math.round(Number(n) * 10) / 10).toLocaleString('en-IN') : Math.round(Number(n) || 0).toLocaleString('en-IN');
 export function tokenLine(e) {
-  return `Tokens — ${e.provider}${e.model ? ` (${e.model})` : ''}, ${e.task}: ${fmtTokens(e.input)} in / ${fmtTokens(e.output)} out${e.thinking ? ` (+${fmtTokens(e.thinking)} thinking)` : ''}.`;
+  const who = `${e.provider}${e.model ? ` (${e.model})` : ''}, ${e.task}`;
+  if (!e.input && !e.output && e.neurons) return `Neurons — ${who}: ≈${fmtNeurons(e.neurons)} Cloudflare neurons.`;
+  return `Tokens — ${who}: ${fmtTokens(e.input)} in / ${fmtTokens(e.output)} out${e.thinking ? ` (+${fmtTokens(e.thinking)} thinking)` : ''}${e.neurons ? ` · ≈${fmtNeurons(e.neurons)} neurons` : ''}.`;
+}
+// One line for a whole video / day: {input, output, thinking, calls, neurons}.
+export function usageSummaryLine(u = {}) {
+  const parts = [];
+  if (u.input || u.output) parts.push(`${fmtTokens(u.input)} tokens in / ${fmtTokens(u.output)} out${u.thinking ? ` (+${fmtTokens(u.thinking)} thinking)` : ''}`);
+  if (u.neurons) parts.push(`≈${fmtNeurons(u.neurons)} Cloudflare neurons`);
+  return parts.length ? `${parts.join(' · ')}${u.calls ? `, over ${u.calls} AI calls` : ''}` : '';
 }

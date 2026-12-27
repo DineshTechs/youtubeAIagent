@@ -1,5 +1,5 @@
 // Daily Telegram report (27 Dec 2026): what happened in the last 24 hours, per profile,
-// sent at 09:00 in the profile's time zone (switch: Telegram events → "Daily report").
+// sent at the profile's report time (default 8:00 PM) in its time zone (switch: Telegram events → "Daily report").
 // Safe when the PC and the server both run it: the day is claimed in the database first.
 import Series from '../../models/Series.js';
 import Video from '../../models/Video.js';
@@ -14,6 +14,7 @@ import {accessTokenFor} from '../youtube/publisher.js';
 import {getMyChannel} from '../youtube/youtubeApi.js';
 import {normalizeAutopilot, nextSlots} from '../autopilot/autopilotRules.js';
 import {remainingTopics} from '../../utils/topicQueue.js';
+import {neuronDayStart} from '../../utils/neurons.js';
 import {formatDailyReport, reportDue, normalizeReportTime, timeLabel} from '../../utils/dailyReport.js';
 
 const label = (d, tz) => new Date(d).toLocaleString('en-IN', {timeZone: tz || 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'});
@@ -28,13 +29,20 @@ export async function gatherReport(series, now = new Date()) {
     Video.find({seriesId: id, statusHistory: {$elemMatch: {status: {$in: ['SCHEDULED', 'PUBLISHED']}, at: {$gte: since}}}}).select('title').lean(),
     Video.countDocuments({seriesId: id, status: 'AWAITING_APPROVAL', skippedAt: null}),
     AnalyticsSnapshot.aggregate([{$match: {seriesId: id}}, {$group: {_id: null, views: {$sum: '$views'}}}]),
-    GenerationJob.find({'payload.seriesId': {$in: [String(id), id]}, createdAt: {$gte: new Date(since.getTime() - 6 * 3600000)}}).select('_id').lean(),
+    GenerationJob.find({'payload.seriesId': {$in: [String(id), id]}, createdAt: {$gte: new Date(since.getTime() - 6 * 3600000)}}).select('_id videoId tokenUsage').lean(),
     CommentReply.aggregate([{$match: {seriesId: id, updatedAt: {$gte: since}}}, {$group: {_id: '$status', n: {$sum: 1}}}])
   ]);
   const runVideo = new Set(failedRuns.map(r => String(r.videoId || '')));
   const failed = [...failedRuns.map(r => ({when: label(r.slotAt, tz), why: r.error})), ...failedVideos.filter(v => !runVideo.has(String(v._id))).map(v => ({when: v.title || 'Video', why: v.error}))];
-  const tokens = await AiUsage.aggregate([{$match: {jobId: {$in: jobs.map(j => j._id)}, at: {$gte: since}}}, {$group: {_id: '$provider', input: {$sum: '$input'}, output: {$sum: '$output'}, thinking: {$sum: '$thinking'}, calls: {$sum: 1}}}, {$sort: {input: -1}}]);
-  const tests = await AiUsage.aggregate([{$match: {testId: {$nin: [null, '']}, at: {$gte: since}}}, {$group: {_id: null, input: {$sum: '$input'}, output: {$sum: '$output'}, calls: {$sum: 1}}}]);
+  const tokens = await AiUsage.aggregate([{$match: {jobId: {$in: jobs.map(j => j._id)}, at: {$gte: since}}}, {$group: {_id: '$provider', input: {$sum: '$input'}, output: {$sum: '$output'}, thinking: {$sum: '$thinking'}, neurons: {$sum: '$neurons'}, calls: {$sum: 1}}}, {$sort: {input: -1}}]);
+  const tests = await AiUsage.aggregate([{$match: {testId: {$nin: [null, '']}, at: {$gte: since}}}, {$group: {_id: null, input: {$sum: '$input'}, output: {$sum: '$output'}, neurons: {$sum: '$neurons'}, calls: {$sum: 1}}}]);
+  // Cloudflare's free allowance is per account and resets at 00:00 UTC: all profiles + tests.
+  const cfToday = await AiUsage.aggregate([{$match: {at: {$gte: neuronDayStart(now)}, neurons: {$gt: 0}}}, {$group: {_id: null, neurons: {$sum: '$neurons'}}}]);
+  // Per video: what each video of the day used.
+  const byVideo = new Map();
+  for (const j of jobs) { if (!j.videoId || !j.tokenUsage?.calls) continue; const k = String(j.videoId); const u = byVideo.get(k) || {input: 0, output: 0, neurons: 0, calls: 0}; for (const f of Object.keys(u)) u[f] += Number(j.tokenUsage[f]) || 0; byVideo.set(k, u); }
+  const titles = byVideo.size ? await Video.find({_id: {$in: [...byVideo.keys()]}}).select('title').lean() : [];
+  const perVideo = titles.map(v => ({title: v.title || 'Untitled', ...byVideo.get(String(v._id))}));
   let subs = null;
   try { if (series.youtubeAccount?.tokens) subs = Number((await getMyChannel(await accessTokenFor(series))).subscriberCount ?? NaN); } catch {}
   const ap = normalizeAutopilot(series.autopilot, {timezone: tz});
@@ -43,7 +51,8 @@ export async function gatherReport(series, now = new Date()) {
     profileName: series.name, made, failed, uploaded: uploaded.map(v => v.title || 'Untitled'), pending,
     views: viewsAgg[0]?.views ?? null, viewsBefore: series.dailyReport?.lastViews ?? null,
     subs: Number.isFinite(subs) ? subs : null, subsBefore: series.dailyReport?.lastSubs ?? null,
-    tokens: tokens.map(t => ({provider: t._id || 'AI', input: t.input, output: t.output, thinking: t.thinking, calls: t.calls})),
+    tokens: tokens.map(t => ({provider: t._id || 'AI', input: t.input, output: t.output, thinking: t.thinking, neurons: t.neurons || 0, calls: t.calls})),
+    perVideo, cfNeuronsToday: cfToday[0]?.neurons || 0,
     testTokens: tests[0] || null, topicsLeft: (series.topicIdeas || []).length ? remainingTopics(series).length : null,
     nextSlots: ap.enabled ? nextSlots(ap, now, 2).map(d => label(d, tz)) : [],
     comments: {pending: c.PENDING || 0, posted: c.POSTED || 0}

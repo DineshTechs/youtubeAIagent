@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import Video from '../../models/Video.js';
 import Story from '../../models/Story.js';
 import Series from '../../models/Series.js';
+import GenerationJob from '../../models/GenerationJob.js';
 import {encryptSecret,decryptSecret} from '../secretBox.js';
 import {resolveVideoProfiles} from '../videoProfiles.js';
 import {EVENTS,eventSettings,esc,formatMessage,shouldSend,publicSettings,normalizeReportTime} from './telegramFormat.js';
@@ -83,6 +84,15 @@ async function videoContext(videoId){
   const [withProfile]=await resolveVideoProfiles([v],{Story,Series});
   return {videoId:String(v._id),title:v.title,profileId:withProfile.profile?.id||null,profileName:withProfile.profile?.name||null,durationSec:v.durationSec,qaScore:v.qa?.score??null,renderPath:v.renderPath};
 }
+// AI use of every job that worked on this video (27 Dec 2026): tokens and Cloudflare neurons.
+async function videoUsage(videoId){
+  try{
+    const jobs=await GenerationJob.find({videoId}).select('tokenUsage').lean();
+    const u={input:0,output:0,thinking:0,calls:0,neurons:0};
+    for(const j of jobs)for(const k of Object.keys(u))u[k]+=Number(j.tokenUsage?.[k])||0;
+    return u.calls?u:null;
+  }catch{return null;}
+}
 
 // A scene changed from Telegram has been rebuilt: show it to the chat that asked,
 // with a button to render. Sent whenever commands are on (not an optional event).
@@ -145,6 +155,7 @@ async function deliver(event,payload){
   if(!shouldSend(tg,event))return;
   const t=tokenOf(tg);if(!t)return;
   c.profileName=c.profileName||series.name;
+  if(['ready','failed','cancelled'].includes(event)&&c.videoId&&!c.usage){await new Promise(r=>setTimeout(r,1500));c.usage=await videoUsage(c.videoId);} // let the last counts land
   const text=c.html||formatMessage(event,c);   // c.html: a message built elsewhere (daily report)
   const errors=[];
   let attach=null;

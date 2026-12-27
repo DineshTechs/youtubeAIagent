@@ -4,6 +4,8 @@
 // speech-to-text key is available (Groq or OpenAI) — that the audio really says the
 // scene's text. Autopilot does not publish a video whose narration check failed.
 import fs from 'node:fs/promises';
+import {recordNeurons} from '../ai/tokenUsage.js';
+import {whisperNeurons} from '../../utils/neurons.js';
 import path from 'node:path';
 import {narrationLooksCut, minSpeechSeconds} from '../../utils/audioTiming.js';
 import {readNarrationNote} from './narrationReuse.js';
@@ -197,7 +199,7 @@ export async function checkNarration({scenes, files, durations, language, env, g
       for (const p of chain) {
         if (broken.has(p.id)) { errors.push(`${p.name}: ${broken.get(p.id)}`); continue; }
         onProgress(`Checking scene ${row.sceneNumber} narration words (${p.name})…`);
-        try { row.transcript = await transcribe(file, {provider: p, language}, fetchImpl); row.sttUsed = p.name; used.add(p.name); break; }
+        try { row.transcript = await transcribe(file, {provider: p, language}, fetchImpl); row.sttUsed = p.name; used.add(p.name); if (p.id === 'cloudflare') recordNeurons({model: p.model, label: 'Cloudflare narration check (speech to text)', neurons: whisperNeurons(durationSec)}); break; }
         catch (e) { errors.push(`${p.name}: ${e.message}`); if (/\b(401|402|403|429)\b|no speech-to-text tool|only accepts|API key|credit|quota/i.test(e.message)) broken.set(p.id, short(e.message, 120)); }
       }
       if (typeof row.transcript !== 'string') row.transcribeError = errors.join(' | ') || 'no speech-to-text service worked';

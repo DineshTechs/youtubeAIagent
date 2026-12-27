@@ -34,6 +34,15 @@ export function parseTimeInput(v){
 }
 export function timeLabel(t){const n=normalizeReportTime(t);if(!n)return '';let [h,mi]=n.split(':').map(Number);const ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mi).padStart(2,'0')} ${ap}`;}
 
+// AI use line (27 Dec 2026): {input, output, thinking, calls, neurons}.
+const fmtN=n=>Math.round(Number(n)||0).toLocaleString('en-IN');
+export function usageHtml(u={}){
+  const parts=[];
+  if(u.input||u.output)parts.push(`<b>${fmtN(u.input)}</b> tokens in / <b>${fmtN(u.output)}</b> out${u.thinking?` (+${fmtN(u.thinking)} thinking)`:''}`);
+  if(u.neurons)parts.push(`⚡ <b>≈${fmtN(u.neurons)}</b> Cloudflare neurons (≈$${((Number(u.neurons)||0)*0.011/1000).toFixed(3)})`);
+  return parts.length?`🤖 AI use: ${parts.join(' · ')}${u.calls?` · ${fmtN(u.calls)} calls`:''}`:'';
+}
+
 export const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const TITLES={queued:'Video creation started',ready:'Ready for review',failed:'Generation failed',cancelled:'Generation cancelled',retried:'Generation continued',approved:'Video approved',deleted:'Video deleted',uploaded:'Uploaded to YouTube',uploadFailed:'YouTube upload failed',autopilot:'Autopilot needs attention',dailyReport:'Daily report',topics:'Topic queue',comments:'New comment'};
 
@@ -51,6 +60,7 @@ export function formatMessage(event,c={}){
     if(c.scheduledAt)lines.push(`Goes public: ${esc(new Date(c.scheduledAt).toLocaleString('en-IN',{timeZone:c.timezone||'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}))}`);
     if(c.url)lines.push(esc(c.url));
   }
+  if(c.usage&&(c.usage.calls||c.usage.neurons))lines.push(usageHtml(c.usage));
   if(c.message&&['failed','cancelled','uploadFailed','retried','autopilot','topics','comments'].includes(event))lines.push(`<i>${esc(String(c.message).slice(0,event==='autopilot'?1500:600))}</i>`);
   return lines.join('\n');
 }

@@ -83,7 +83,7 @@ test('the report says what happened, with changes since yesterday', () => {
   const html = formatDailyReport({profileName: 'Kalyug', made: 2, failed: [{when: '27 Dec, 12:30 pm', why: 'Script QA failed: <x>'}], uploaded: ['रवि की कहानी'], pending: 1, views: 1500, viewsBefore: 1200, subs: 210, subsBefore: 205,
     tokens: [{provider: 'Groq', input: 20000, output: 8000, thinking: 900, calls: 14}], testTokens: {input: 3000, output: 900, calls: 2}, topicsLeft: 4, nextSlots: ['28 Dec, 12:30 pm'], comments: {pending: 3, posted: 5}});
   for (const re of [/Daily report · Kalyug/, /Videos made: <b>2<\/b> · ❌ failed: <b>1<\/b>/, /Script QA failed: &lt;x&gt;/, /Uploaded \/ scheduled: <b>1<\/b>/, /Waiting for your approval: <b>1<\/b> \(send \/pending\)/,
-    /Views on your videos: <b>1,500<\/b> \(\+300 since yesterday\)/, /Subscribers: <b>210<\/b> \(\+5 since yesterday\)/, /AI tokens: <b>20,000<\/b> in \/ <b>8,000<\/b> out over 14 calls/, /Groq: 20,000 in \/ 8,000 out \(\+900 thinking\)/,
+    /Views on your videos: <b>1,500<\/b> \(\+300 since yesterday\)/, /Subscribers: <b>210<\/b> \(\+5 since yesterday\)/, /AI use: <b>20,000<\/b> tokens in \/ <b>8,000<\/b> out over 14 calls/, /Groq: 20,000 in \/ 8,000 out \(\+900 thinking\)/,
     /Test AI tab: 3,000 in/, /Comment replies: 5 posted · 3 waiting for you/, /Topics left in the queue: <b>4<\/b> \(refilling automatically\)/, /Next Autopilot videos: 28 Dec, 12:30 pm/]) assert.match(html, re);
 });
 

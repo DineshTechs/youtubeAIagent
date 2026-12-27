@@ -6,7 +6,8 @@ import ffmpegStatic from 'ffmpeg-static';
 import { env } from '../../config/env.js';
 import { getMediaSettings, mediaOverride, mediaChain } from '../ai/index.js';
 import { aiProgress } from '../ai/aiEvents.js';
-import { recordTokens } from '../ai/tokenUsage.js';
+import { recordTokens, recordNeurons } from '../ai/tokenUsage.js';
+import { imageNeurons } from '../../utils/neurons.js';
 import { getTtsCredentials } from '../ai/ttsKeys.js';
 import { FREE_TTS_PROVIDERS, synthesizeFree } from './freeTts.js';
 import { mcpSynthesize } from './mcpTts.js';
@@ -173,9 +174,9 @@ async function shrinkReference(file, outFile, i) {
 async function cloudflareRun(model, prompt, outFile, options = {}, refs = []) {
   const url = model.startsWith('https://') ? model : `https://api.cloudflare.com/client/v4/accounts/${env.cloudflareAccountId}/ai/run/${model}`;
   const text = fitPromptToProvider(prompt, 'cloudflare');
-  let init;
+  let init; let size = {width: 1024, height: 1024};
   if (isFlux2(model)) {
-    const {width, height} = flux2Size(options.aspectRatio || (await getMediaSettings()).imageAspectRatio || '9:16');
+    const {width, height} = size = flux2Size(options.aspectRatio || (await getMediaSettings()).imageAspectRatio || '9:16');
     const form = new FormData();
     form.append('prompt', refs.length ? referencePrompt(prompt, refs, 2000) : text); form.append('width', String(width)); form.append('height', String(height));
     for (let i = 0; i < refs.length; i++) form.append(`input_image_${i}`, new Blob([await shrinkReference(refs[i].file, outFile, i)], { type: 'image/jpeg' }), `ref${i}.jpg`);
@@ -194,6 +195,7 @@ async function cloudflareRun(model, prompt, outFile, options = {}, refs = []) {
   } else {
     await fs.writeFile(outFile, Buffer.from(await r.arrayBuffer()));
   }
+  recordNeurons({ model, label: 'Cloudflare image', neurons: imageNeurons(model, { ...size, refs: refs.length }) });
   return outFile;
 }
 
