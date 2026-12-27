@@ -1,7 +1,7 @@
 import Series from '../models/Series.js';
 import AutopilotRun from '../models/AutopilotRun.js';
 import {normalizeAutopilot,nextSlots} from '../services/autopilot/autopilotRules.js';
-import {createRun,generateAnyway} from '../services/autopilot/autopilotRunner.js';
+import {createRun,generateAnyway,retryRun} from '../services/autopilot/autopilotRunner.js';
 import {readiness} from '../services/youtube/youtubeAccount.js';
 import Video from '../models/Video.js';
 import {slotSettingsFor,nextFreeSlot,formatWhen,parseWhen} from '../services/autopilot/publishSlots.js';
@@ -42,6 +42,12 @@ export async function getRun(req,res,next){try{
 export async function makeAnyway(req,res){try{
   if(!/^[a-f0-9]{24}$/i.test(String(req.params.runId)))return res.status(404).json({error:'Autopilot slot not found.'});
   res.status(202).json(await generateAnyway(req.params.runId));
+}catch(e){res.status(e.status||500).json({error:e.message});}}
+
+// "🔁 Try again" for a failed slot (27 Dec 2026).
+export async function tryAgain(req,res){try{
+  if(!/^[a-f0-9]{24}$/i.test(String(req.params.runId)))return res.status(404).json({error:'Autopilot slot not found.'});
+  res.status(202).json(await retryRun(req.params.runId));
 }catch(e){res.status(e.status||500).json({error:e.message});}}
 
 // ---- Booking a publish time for a finished video ----

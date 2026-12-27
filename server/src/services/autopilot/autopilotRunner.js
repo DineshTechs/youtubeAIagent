@@ -5,7 +5,7 @@ import Series from '../../models/Series.js';
 import Video from '../../models/Video.js';
 import GenerationJob from '../../models/GenerationJob.js';
 import AutopilotRun from '../../models/AutopilotRun.js';
-import {normalizeAutopilot,dueSlots,autopilotProblems,uploadRequest,pickBlocker,waitingDecision,waitingMessage,heldMessage,UNPUBLISHED_STATUSES,SKIPPABLE_STATUSES,needsNewSlot,heldDecision} from './autopilotRules.js';
+import {normalizeAutopilot,dueSlots,autopilotProblems,uploadRequest,pickBlocker,waitingDecision,waitingMessage,heldMessage,UNPUBLISHED_STATUSES,SKIPPABLE_STATUSES,needsNewSlot,heldDecision,retryPlan,failedSlotButtons} from './autopilotRules.js';
 import {nextFreeSlot} from './publishSlots.js';
 import {internalApi} from '../telegram/botRunner.js';
 import {notify} from '../telegram/notifier.js';
@@ -23,7 +23,8 @@ async function problem(run,series,status,message,{held=false}={}){
   await note(run,{status,error:message,nextActionAt:null},message);
   const videoId=run.videoId?String(run.videoId):undefined;
   // Held for review: buttons to approve or open it straight from the message.
-  const buttons=held&&videoId?[[{text:'✅ Approve',callback_data:`p:${videoId}`},{text:'🎞 Open video',callback_data:`o:${videoId}`}],[{text:'⏭ Skip this video',callback_data:`s:${videoId}`},{text:'🗑 Delete',callback_data:`d:${videoId}`}]]:videoId?[[{text:'🎞 Open video',callback_data:`o:${videoId}`}]]:undefined;
+  // Failed: "🔁 Try again" (27 Dec 2026), with the video if one exists.
+  const buttons=held&&videoId?[[{text:'✅ Approve',callback_data:`p:${videoId}`},{text:'🎞 Open video',callback_data:`o:${videoId}`}],[{text:'⏭ Skip this video',callback_data:`s:${videoId}`},{text:'🗑 Delete',callback_data:`d:${videoId}`}]]:status==='FAILED'?failedSlotButtons(String(run._id),videoId):videoId?[[{text:'🎞 Open video',callback_data:`o:${videoId}`}]]:undefined;
   notify('autopilot',{profileId:String(series._id),profileName:series.name,videoId,title:held?`Autopilot: video held for review (${slotLabel(run.slotAt,series.uploadSettings?.timezone)})`:`Autopilot: slot ${slotLabel(run.slotAt,series.uploadSettings?.timezone)}`,message,buttons});
 }
 
@@ -109,6 +110,21 @@ export async function generateAnyway(runId){
   await note(run,{status:'GENERATING',waitingForVideoId:null,error:null},'Making a new video anyway (asked by you), without waiting for the previous one.');
   await startGeneration(run,series);
   return {ok:true,runId:String(run._id)};
+}
+
+// "🔁 Try again" (Telegram or /retry) for a slot whose video could not be made.
+// Gets one automatic retry again too; a late video moves to the next free slot as usual.
+export async function retryRun(runId){
+  const run=await AutopilotRun.findById(runId).lean();
+  if(!run)throw Object.assign(new Error('Autopilot slot not found.'),{status:404});
+  const video=run.videoId?await Video.findById(run.videoId).select('status').lean():null;
+  const plan=retryPlan(run,video);
+  if(!plan.ok)throw Object.assign(new Error(plan.why),{status:409});
+  const series=await Series.findById(run.seriesId).select('name autopilot uploadSettings').lean();
+  if(!series)throw Object.assign(new Error('Profile not found.'),{status:404});
+  const r=plan.how==='continue'?await internalApi('POST',`/videos/${video._id}/retry`):await internalApi('POST','/agent/generate',{seriesId:String(series._id)});
+  await note(run,{status:'GENERATING',jobId:r.jobId,attempts:1,error:null,nextActionAt:null},plan.how==='continue'?'Trying again (asked by you): continuing the video from where it failed.':'Trying again (asked by you): making the video again.');
+  return {ok:true,runId:String(run._id),how:plan.how,jobId:r.jobId};
 }
 
 export async function createRun(series,slotAt,{manual=false}={}){

@@ -219,7 +219,8 @@ export function hookRepeatsLater(hook, scenes = []) {
 // True when the quality check says the hook is said twice. The app then puts back the
 // script's own opening and checks again; the recheck decides about any other notes.
 const HOOK_WORD = /\b(hook|opening|opener|first line)\b|हुक|शुरुआत|पहली पंक्ति/i;
-const REPEAT_WORD = /repeat|twice|duplicat|redundan|again|same line|restat|दोहरा|दोबारा|दो बार/i;
+// "Repetition in opening hook" (27 Dec 2026) did not match "repeat": repetit is listed too.
+const REPEAT_WORD = /repeat|repetit|twice|duplicat|redundan|again|same line|restat|दोहरा|दोबारा|दो बार|पुनरावृत्ति/i;
 export function mentionsHookRepeat(notes = []) {
   return (Array.isArray(notes) ? notes : [notes]).some(n => HOOK_WORD.test(String(n || '')) && REPEAT_WORD.test(String(n || '')));
 }

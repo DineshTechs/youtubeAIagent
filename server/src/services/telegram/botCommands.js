@@ -6,6 +6,7 @@
 import {randomBytes} from 'node:crypto';
 import {parseWhen,formatWhen} from '../autopilot/publishSlots.js';
 import {esc} from './telegramFormat.js';
+import {retryableRuns} from '../autopilot/autopilotRules.js';
 
 const STATUS={QUEUED:'Queued',PLANNED:'Planned',SCRIPT_GENERATED:'Script ready',SCRIPT_QA:'Script QA',ASSETS_GENERATING:'Making images',VIDEO_RENDERING:'Rendering',VIDEO_QA:'Video QA',SCENE_REVIEW:'🎞 Scene review',AWAITING_APPROVAL:'⏳ Awaiting approval',APPROVED:'✅ Approved',UPLOADING:'Uploading',SCHEDULED:'🗓 Scheduled',PUBLISHED:'📺 Published',FAILED:'❌ Failed',CANCELLED:'⏹ Cancelled'};
 // The video file is not on the computer that answered (e.g. made on the Windows PC,
@@ -34,10 +35,11 @@ export const HELP=`<b>YouTube AI Agent bot</b>
 /recent — latest videos
 /pending — videos awaiting approval
 /status — videos being made right now
+/retry — try a failed Autopilot video again
 /profiles — profiles this chat controls
 /cancel — stop typing a scene change
 Tap a video to send it, approve, upload, schedule, continue, cancel or delete it — or open 🎞 Scenes to change one scene's image or narration and re-render.`;
-export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
+export const COMMANDS=[{command:'new',description:'Create a video (optional topic)'},{command:'trending',description:'Topic ideas from current trends'},{command:'recent',description:'Latest videos'},{command:'pending',description:'Videos awaiting approval'},{command:'status',description:'Videos being made now'},{command:'retry',description:'Try a failed Autopilot video again'},{command:'profiles',description:'Profiles this chat controls'},{command:'cancel',description:'Stop a scene change'},{command:'help',description:'How to use this bot'}];
 
 const short=(s,n)=>{s=String(s||'Untitled video');return s.length>n?`${s.slice(0,n-1)}…`:s;};
 const ago=(d,now)=>{const s=Math.max(0,(now-new Date(d).getTime())/1000);return s<3600?`${Math.max(1,Math.round(s/60))} min ago`:s<86400?`${Math.round(s/3600)} h ago`:`${Math.round(s/86400)} d ago`;};
@@ -257,6 +259,20 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       if(!profile)return tg.send(chatId,'Which profile?',{inline_keyboard:profiles.map(p=>[{text:p.name,callback_data:`a:${nonce({action:'trending',profileId:p.id})}`}])});
       return sendTrending(chatId,profile);
     }
+    // /retry (27 Dec 2026): Autopilot slots of the last two days whose video could not be made.
+    if(cmd==='retry'){
+      const rows=[];
+      for(const p of profiles){
+        let a;try{a=await api('GET',`/autopilot/${p.id}`);}catch{continue;}
+        for(const r of retryableRuns(a?.runs||[]).slice(0,5)){
+          const when=new Date(r.slotAt).toLocaleString('en-IN',{timeZone:a?.settings?.timezone||'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+          rows.push({p,r,when});
+        }
+      }
+      if(!rows.length)return tg.send(chatId,'No failed Autopilot videos in the last two days. 🎉');
+      const lines=rows.map(({p,r,when},i)=>`${i+1}. <b>${esc(when)}</b>${profiles.length>1?` · ${esc(p.name)}`:''}\n<i>${esc(short(r.error||'Failed',220))}</i>`);
+      return tg.send(chatId,`<b>Failed Autopilot videos</b>\n\n${lines.join('\n\n')}\n\nTap one to try it again:`,{inline_keyboard:rows.map(({r,when},i)=>[{text:`🔁 Try again #${i+1} (${when})`,callback_data:`y:${r._id}`}])});
+    }
     if(cmd==='recent'||cmd==='pending'){
       const vids=await videosFor(profiles,{status:cmd==='pending'?'AWAITING_APPROVAL':undefined});
       if(!vids.length)return tg.send(chatId,cmd==='pending'?'Nothing is awaiting approval. 🎉':'No videos yet. Use /new to create one.');
@@ -322,6 +338,16 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       if(kind==='w')return tg.send(chatId,'Make a new video for this slot now, even though the previous one is not published yet?',{inline_keyboard:[[{text:'🆕 Yes, make it',callback_data:`W:${key}`}]]});
       try{await api('POST',`/autopilot/runs/${key}/generate`);return tg.send(chatId,'🎬 Making the new video. You will get a message when it is ready.');}
       catch(e){return tg.send(chatId,`Could not start it: ${esc(e.message)}`);}
+    }
+    // "🔁 Try again" on a failed Autopilot slot (message or /retry): confirm first.
+    if(kind==='y'||kind==='Y'){
+      await tg.answer(cb.id,'');
+      let run;try{run=await api('GET',`/autopilot/runs/${key}`);}catch(e){return tg.send(chatId,`Could not open that slot: ${esc(e.message)}`);}
+      if(!scope(chatId).some(p=>p.id===String(run.seriesId)))return tg.send(chatId,'This chat does not control that profile.');
+      if(run.status!=='FAILED')return tg.send(chatId,`That slot is already ${esc(String(run.status).toLowerCase().replace(/_/g,' '))}.`);
+      if(kind==='y')return tg.send(chatId,`Try this Autopilot video again?\n<i>${esc(short(run.error||'It failed.',300))}</i>\n${run.videoId?'The video continues from where it failed.':'A new script is written (the next topic in the queue if this one already failed twice).'} If it is ready after its time, it goes to the next free slot.`,{inline_keyboard:[[{text:'🔁 Yes, try again',callback_data:`Y:${key}`}]]});
+      try{const r=await api('POST',`/autopilot/runs/${key}/retry`);return tg.send(chatId,`🎬 ${r.how==='continue'?'Continuing the video':'Making the video again'}. You will get a message when it is ready.`);}
+      catch(e){return tg.send(chatId,`Could not try again: ${esc(e.message)}`);}
     }
     // Sent with the "scene rebuilt" message (stateless; ownership is checked).
     if(kind==='r'){await tg.answer(cb.id,'Rendering…');return confirmRenderNow(chatId,key);}

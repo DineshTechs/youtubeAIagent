@@ -124,6 +124,27 @@ export function heldMessage(issues){
 }
 
 // Videos the user can skip (not approved / not wanted): Autopilot stops waiting for them.
+// ---- Trying a failed slot again (Telegram "🔁 Try again" or /retry, 27 Dec 2026) ----
+// Only a slot whose video could not be made is tried again: the video is continued from
+// where it failed, or (no video yet, e.g. the script failed its checks) a new one is made.
+export function retryPlan(run,video=null){
+  if(!run)return {ok:false,why:'Autopilot slot not found.'};
+  if(run.status!=='FAILED')return {ok:false,why:`That slot is ${String(run.status||'').toLowerCase().replace(/_/g,' ')}, not failed.`};
+  if(video&&!['FAILED','CANCELLED'].includes(video.status))return {ok:false,why:`The video for that slot is now ${String(video.status).toLowerCase().replace(/_/g,' ')}; open the video instead.`};
+  return {ok:true,how:video?'continue':'new'};
+}
+export function failedSlotButtons(runId,videoId){
+  const rows=[[{text:'🔁 Try again',callback_data:`y:${runId}`}]];
+  if(videoId)rows.push([{text:'🎞 Open video',callback_data:`o:${videoId}`}]);
+  return rows;
+}
+// Failed slots from the last two days, newest first (for /retry).
+export const RETRY_WINDOW_HOURS=48;
+export function retryableRuns(runs=[],now=new Date()){
+  const since=now.getTime()-RETRY_WINDOW_HOURS*3600*1000;
+  return runs.filter(r=>r.status==='FAILED'&&new Date(r.slotAt).getTime()>=since).sort((a,b)=>new Date(b.slotAt)-new Date(a.slotAt));
+}
+
 export const SKIPPABLE_STATUSES=['SCENE_REVIEW','AWAITING_APPROVAL','APPROVED'];
 
 // ---- Keeping uploads on the slot times --------------------------------------
