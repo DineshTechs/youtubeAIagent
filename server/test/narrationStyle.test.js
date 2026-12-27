@@ -40,3 +40,18 @@ test("the package skill's reasoning is cut from the title; real title parts stay
   assert.ok(cleanSkillTitle('क'.repeat(80) + ' ' + 'ख'.repeat(80)).length <= 100);
   assert.equal(cleanSkillTitle(''), '');
 });
+
+// The user's rule (27 Dec 2026): a line may come back later (the hook as the moral at the end),
+// but not back-to-back; the quality check fails only real problems.
+import {QA_PASS_RULE} from '../src/utils/storyCraft.js';
+test('a line said again right after is a problem; the hook coming back at the end is not', () => {
+  const HOOK_LINE = 'मुसीबत में ही पता चलता है कि कौन अपना है।';
+  const mid = n => `रवि ने ${n} दिन अस्पताल में बिताए और हर दिन किसी अपने के आने का इंतज़ार करता रहा, लेकिन कोई नहीं आया।`;
+  const callback = scriptShape(scenesOf([HOOK_LINE + ' ' + mid('पहले'), mid('दो'), mid('तीन'), mid('चार'), 'और फिर रवि ने समझा। ' + HOOK_LINE]), {targetSeconds: 60, language: 'Hindi'});
+  assert.equal(callback.problems.some(p => /said|appears/.test(p) && p.includes('मुसीबत')), false);
+  const backToBack = scriptShape(scenesOf([HOOK_LINE + ' ' + mid('पहले'), HOOK_LINE + ' ' + mid('दो'), mid('तीन'), mid('चार'), 'याद रखिए।']), {targetSeconds: 60, language: 'Hindi'});
+  assert.ok(backToBack.problems.some(p => /said in scene 1 and again right after, in scene 2/.test(p)));
+  assert.match(storyChecklist(), /the hook coming back at the END as the moral of the story is good storytelling, not a repetition: never flag it/);
+  assert.match(storyChecklist(), /PASS RULE: set "pass" to false ONLY for the failures named above/);
+  assert.match(QA_PASS_RULE, /Do not fail a script for style preferences/);
+});

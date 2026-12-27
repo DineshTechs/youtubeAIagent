@@ -5,6 +5,8 @@
 import {expectedWords, scriptJunk} from './scriptShape.js';
 
 export const REVISION_LABEL = 'story generation revision';
+// A recheck can find one more small problem: up to two fix rounds, then the script is dropped.
+export const MAX_FIX_ROUNDS = 2;
 
 export function revisionInstruction({language = 'Hindi', maxSeconds = 60} = {}) {
   const words = expectedWords(maxSeconds, language);
@@ -12,7 +14,7 @@ export function revisionInstruction({language = 'Hindi', maxSeconds = 60} = {}) 
     'You are the script editor for a short YouTube story video.',
     'The script in INPUT failed its quality check for the reasons listed in "problems". Fix every listed problem with the smallest changes that do it.',
     `Keep everything that already works: the same story, people, facts, numbers, language (${language}), scene order, and each scene's visualPrompt (change a visualPrompt only if that scene's subject or action changes). Do not shorten scenes that have no problem.`,
-    'Rules the fixed script must follow: the hook is said once, as the first words of scene 1, and is never repeated or reworded later; the core truth or lesson is said plainly in exactly one sentence; every scene is told in connected spoken sentences that explain what happens, why, and how the person feels (not notes); the last scene gives a practical takeaway; no idea or sentence is said twice.',
+    'Rules the fixed script must follow: the hook is said as the first words of scene 1 and is never repeated or reworded right after it (not in the next sentence or the next scene); bringing it back at the end as the moral of the story is good, so keep such a callback; the core truth or lesson is said plainly in exactly one sentence; every scene is told in connected spoken sentences that explain what happens, why, and how the person feels (not notes); the last scene gives a practical takeaway; no idea or sentence is said twice.',
     `Keep the whole narration within ${maxSeconds} seconds (about ${words} spoken words at most).`,
     'Return ONLY JSON: {"hook": string, "scenes": [{"sceneNumber": number, "durationSec": number, "narration": string, "visualPrompt": string, "onScreenText": string}]} with every scene of the fixed script, in order.'
   ].join('\n');
@@ -55,5 +57,5 @@ export async function reviseScript({provider, story, problems, language, maxSeco
 }
 
 export function revisionRecheck(problems = []) {
-  return `This script was just revised to fix: ${(Array.isArray(problems) ? problems : [problems]).join('; ').slice(0, 600)}. Check that those problems are really fixed and that the story still flows naturally: scene 1 opens with the hook, each scene leads into the next, nothing is missing or abrupt, and nothing is said twice.`;
+  return `This script was just revised to fix: ${(Array.isArray(problems) ? problems : [problems]).join('; ').slice(0, 600)}. Check that those problems are really fixed and that the story still flows naturally: scene 1 opens with the hook, each scene leads into the next, nothing is missing or abrupt, and nothing is said twice in a row (the hook coming back at the end as the moral is fine).`;
 }

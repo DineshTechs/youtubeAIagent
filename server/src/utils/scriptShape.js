@@ -44,7 +44,9 @@ export function scriptShape(story, {targetSeconds = 45, language = 'English'} = 
     for (const sentence of String(s?.narration || '').split(/(?<=[.!?।॥])\s+/u)) {
       const k = sentenceKey(sentence);
       if (k.length < 8) continue;
-      if (seen.has(k) && seen.get(k) !== i) problems.push(`the sentence “${sentence.trim().slice(0, 50)}” appears in scenes ${seen.get(k) + 1} and ${i + 1}`);
+      // Only back-to-back repeats (same or next scene) are a problem; a line coming back
+      // later, like the hook as the moral at the end, is allowed (user's rule, 27 Dec 2026).
+      if (seen.has(k) && i - seen.get(k) <= 1) problems.push(seen.get(k) === i ? `the sentence “${sentence.trim().slice(0, 50)}” is said twice in scene ${i + 1}` : `the sentence “${sentence.trim().slice(0, 50)}” is said in scene ${seen.get(k) + 1} and again right after, in scene ${i + 1}`);
       else seen.set(k, i);
     }
   });

@@ -172,9 +172,9 @@ const SKILL_HOOK = 'मेहनत का कोई शॉर्टकट न�
 const storyWith = extra => who => { const s = story(who); extra(s.scenes); return s; };
 const skillsWithHook = async () => ({successCount: 7, totalSkills: 11, skippedCount: 4, failedCount: 0, applied: {title: 'नया शीर्षक', hook: SKILL_HOOK}, script: {hooks: []}});
 
-test('a YouTube-skill hook that a later line already says is not added: the script keeps its own opening', async () => {
+test('a YouTube-skill hook that the next scene already says is not added: the script keeps its own opening', async () => {
   const dir = await tmp();
-  const deps = fakeDeps(dir, {storyFor: storyWith(sc => { sc[2].narration += ' मेहनत का कोई शॉर्टकट नहीं होता और रातों-रात अमीर बनना सिर्फ सपना है।'; })});
+  const deps = fakeDeps(dir, {storyFor: storyWith(sc => { sc[1].narration += ' मेहनत का कोई शॉर्टकट नहीं होता और रातों-रात अमीर बनना सिर्फ सपना है।'; })});
   deps.optimizeForGeneration = skillsWithHook;
   const runner = createAiTestRunner(deps);
   const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order'})).id);
@@ -233,8 +233,43 @@ test('a failed quality check: the same script is fixed for exactly those problem
   assert.equal(checks.length, 2);
   assert.match(checks[1], /revised to fix: Missing explicit harsh truth/);
   const qa = run.items[0].stages.find(s => s.name === 'Quality check');
-  assert.match(qa.detail, /Fixed exactly these problems in the same script and checked it again: passed \(score 84\)/);
+  assert.match(qa.detail, /Fix round 1: fixed exactly these problems in the same script and checked it again: passed \(score 84\)/);
   assert.equal(run.items[0].output.qa.pass, true);
   assert.ok(run.items[0].output.scenes.some(s => s.narration.includes('कड़वी सच्चाई यह है')));
+  await fs.rm(dir, {recursive: true, force: true});
+});
+
+// The user's rule (27 Dec 2026): the hook may come back at the end as the moral.
+test('a YouTube-skill hook that only comes back in the last scene (the moral) is used as the opening', async () => {
+  const dir = await tmp();
+  const deps = fakeDeps(dir, {storyFor: storyWith(sc => { sc[sc.length - 1].narration = 'याद रखिए, मेहनत का कोई शॉर्टकट नहीं होता और रातों-रात अमीर बनना सिर्फ सपना है।'; })});
+  deps.optimizeForGeneration = skillsWithHook;
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order'})).id);
+  const hookStage = run.items[0].stages.find(s => s.name === 'Opening hook');
+  assert.doesNotMatch(hookStage.detail, /already said later/);
+  assert.ok(run.items[0].output.scenes[0].narration.startsWith('मेहनत का कोई शॉर्टकट'), 'skill hook opens scene 1');
+  assert.ok(run.items[0].output.scenes.at(-1).narration.includes('रातों-रात अमीर बनना सिर्फ सपना है'), 'moral kept at the end');
+  await fs.rm(dir, {recursive: true, force: true});
+});
+
+test('two fix rounds: a recheck that finds one more problem gets fixed too', async () => {
+  const dir = await tmp(); const checks = []; const fixes = [];
+  const deps = fakeDeps(dir);
+  const base = deps.textProvider;
+  const verdicts = [{pass: false, score: 45, notes: ['Scene 6: missing explicit harsh truth in one sentence']}, {pass: false, score: 70, notes: ['Scene 7: no practical takeaway']}, {pass: true, score: 86, notes: ['Scene 2 could be warmer']}];
+  deps.textProvider = async id => {
+    const p = await base(id);
+    return {...p,
+      generateJson: async (ins, input, label) => { if (label !== 'story generation revision') return p.generateJson ? p.generateJson(ins, input, label) : {}; fixes.push(input.problems[0]); return {hook: input.hook, scenes: input.scenes}; },
+      qualityCheck: async () => { checks.push(1); return verdicts[checks.length - 1]; }};
+  };
+  const runner = createAiTestRunner(deps);
+  const run = await until(runner, (await runner.start({kind: 'script', seriesId: 'p1', mode: 'order', skills: false})).id);
+  assert.deepEqual(fixes, ['Scene 6: missing explicit harsh truth in one sentence', 'Scene 7: no practical takeaway']);
+  assert.equal(checks.length, 3);
+  const qa = run.items[0].stages.find(s => s.name === 'Quality check');
+  assert.match(qa.detail, /Fix round 1: [^.]*failed \(score 70\)[\s\S]*Fix round 2: [^.]*passed \(score 86\)/);
+  assert.equal(run.items[0].output.qa.pass, true);
   await fs.rm(dir, {recursive: true, force: true});
 });

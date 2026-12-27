@@ -22,8 +22,10 @@ export function sceneRule(maxSeconds = 60) {
 export const NARRATION_RULE = 'Narrate like a storyteller talking to one viewer, never like notes: every scene is one or two complete spoken sentences joined with natural connecting words (in Hindi: क्योंकि, फिर, तभी, लेकिन, इसलिए), and it explains what happened, why it matters and how the person felt. Never write bare fragments such as a number on its own or a list of facts';
 
 // 27 Dec 2026: scripts kept failing the quality check on points the script AI was never
-// told about (no one-sentence truth, the hook said again later). Now it is told up front.
-export const STORY_MUSTS = 'say the hook only once (never repeat or reword it in a later scene); state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; never say the same idea twice';
+// told about (no one-sentence truth, the hook said again). Now it is told up front.
+// The user's rule (27 Dec 2026): the hook may come back at the END as the moral of the story;
+// what is wrong is saying it (or any line) again back-to-back.
+export const STORY_MUSTS = 'say the hook at the start of scene 1 and never repeat or reword it right after it (not in the next sentence or the next scene); bringing the hook back at the end as the moral of the story is good and allowed; state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; never say the same line or idea twice in a row';
 
 export const HOOK_RULE = 'a single hook of 3-9 spoken words (under 10 words, one sentence) that can be said within 3 seconds';
 
@@ -35,8 +37,13 @@ export function storyChecklist() {
     + '(c) at least one specific, concrete detail (a name, an amount, a place or the exact words someone said); '
     + '(d) the ending gives the viewer a practical takeaway; '
     + '(e) any saying, idiom, proverb or quote is explained with its correct, commonly accepted meaning and the story proves that meaning, never a bent or opposite one; '
-    + '(f) no idea or sentence is repeated, especially in the opening; '
+    + '(f) nothing is repeated back-to-back: the hook or any sentence must not be said again in the very next sentence or the next scene (the hook coming back at the END as the moral of the story is good storytelling, not a repetition: never flag it); '
     + '(g) the narration is told as connected spoken sentences that explain why things happen and how people feel, not as short notes or a list of facts. '
     + 'Set "pass" to false if (b), (d), (e), (f) or (g) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
-    + 'Also set "pass" to false for clear grammar or wrong-word mistakes in the narration language, and quote them in "notes".';
+    + 'Also set "pass" to false for clear grammar or wrong-word mistakes in the narration language, and quote them in "notes". '
+    + QA_PASS_RULE;
 }
+
+// 27 Dec 2026: scripts failed at score 78 on matters of taste. The check now fails only for
+// real problems; suggestions still go in the notes.
+export const QA_PASS_RULE = 'PASS RULE: set "pass" to false ONLY for the failures named above or for unsafe, misleading, unsupported, copied or off-audience content. Do not fail a script for style preferences or possible improvements: write those in "notes" and keep "pass" true. Name the exact scene and the exact problem in every note, so it can be fixed.';

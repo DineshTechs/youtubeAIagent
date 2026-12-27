@@ -22,7 +22,7 @@ import {cleanSearchPhrase, ensurePhraseInTitle} from '../../utils/searchTitle.js
 import {buildVisualDirectorInstruction, normalizeVisualPlan, castForScene} from '../../utils/visualPlan.js';
 import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils/imagePrompt.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
-import {reviseScript, revisionRecheck} from '../../utils/scriptRevision.js';
+import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS} from '../../utils/scriptRevision.js';
 
 export const KINDS = ['script', 'pictures', 'voice'];
 export const MODES = ['order', 'one', 'each'];
@@ -154,17 +154,22 @@ export function createAiTestRunner(deps) {
     if (!quick) {
       // Mirrors the worker (27 Dec 2026): a failed check gets one fix of exactly its problems, then a full recheck.
       const fixAndRecheck = async (s, failed, before) => {
-        const problems = (failed?.notes || []).slice(0, 10);
-        const rev = await reviseScript({provider, story, problems, language, maxSeconds: seconds});
-        const firstLine = `${before ? `${before} ` : ''}Check failed (score ${failed?.score ?? 'n/a'}: ${problems.map(n => clip(n, 120)).join(' · ')}).`;
-        if (!rev.revised) { s.status = 'warning'; s.detail = `${firstLine} The script could not be fixed: ${rev.why}. A real video would throw this script away and write a new one.`; return failed; }
-        Object.assign(story, {hook: rev.story.hook, scenes: rev.story.scenes, script: rev.story.script});
-        applyOpeningHook(story, language);
-        ensureClosingLine(story, channelProfile.characters);
-        const again = await provider.qualityCheck({story, series, channelProfile: profile, focus: revisionRecheck(problems)});
-        s.status = again?.pass ? 'done' : 'warning';
-        s.detail = `${firstLine} Fixed exactly these problems in the same script and checked it again: ${again?.pass ? 'passed' : 'failed — a real video would throw this script away and write a new one'} (score ${again?.score ?? 'n/a'}).${!again?.pass && (again?.notes || []).length ? ` ${(again.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
-        return again;
+        let current = failed; const lines = before ? [before] : [];
+        for (let round = 1; round <= MAX_FIX_ROUNDS && !current?.pass; round++) {
+          const problems = (current?.notes || []).slice(0, 10);
+          lines.push(`Check failed (score ${current?.score ?? 'n/a'}: ${problems.map(n => clip(n, 120)).join(' · ')}).`);
+          const rev = await reviseScript({provider, story, problems, language, maxSeconds: seconds});
+          if (!rev.revised) { lines.push(`The script could not be fixed: ${rev.why}.`); break; }
+          Object.assign(story, {hook: rev.story.hook, scenes: rev.story.scenes, script: rev.story.script});
+          applyOpeningHook(story, language);
+          ensureClosingLine(story, channelProfile.characters);
+          current = await provider.qualityCheck({story, series, channelProfile: profile, focus: revisionRecheck(problems)});
+          lines.push(`Fix round ${round}: fixed exactly these problems in the same script and checked it again: ${current?.pass ? 'passed' : 'failed'} (score ${current?.score ?? 'n/a'}).`);
+        }
+        if (!current?.pass) lines.push(`A real video would throw this script away and write a new one.${(current?.notes || []).length ? ` ${(current.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`);
+        s.status = current?.pass ? 'done' : 'warning';
+        s.detail = lines.join(' ');
+        return current;
       };
       qa = await stage(run, item, 'Quality check', async s => {
         let out = await provider.qualityCheck({story, series, channelProfile: profile});

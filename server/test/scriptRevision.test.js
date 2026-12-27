@@ -11,7 +11,8 @@ const PROBLEMS = ['Missing explicit harsh truth statement in one sentence', 'Rep
 
 test('the script AI is told the quality rules up front', () => {
   const r = sceneRule(60);
-  assert.match(r, /say the hook only once/);
+  assert.match(r, /never repeat or reword it right after it \(not in the next sentence or the next scene\)/);
+  assert.match(r, /bringing the hook back at the end as the moral of the story is good and allowed/);
   assert.match(r, /state the core truth or lesson plainly in exactly one sentence/);
   assert.match(r, /end with a practical takeaway/);
 });

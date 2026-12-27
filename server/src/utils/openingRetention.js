@@ -211,10 +211,13 @@ export function removeRepeatedOpening(text) {
 // 26 Dec 2026: the YouTube-skill hook was put in front of scene 1, but a later line
 // already said the same thing, and the quality check failed the script ("Hook phrase
 // repeated in narration; Opening hook repeats later line").
-// True when the hook is said again anywhere after the first sentence of scene 1.
+// True when the hook is said again RIGHT AFTER it: in the rest of scene 1 or in scene 2.
+// The user's rule (27 Dec 2026): coming back to the hook at the end, as the moral of the
+// story, is good; only a back-to-back repeat is wrong. The last scene is never counted.
 export function hookRepeatsLater(hook, scenes = []) {
-  const all = scenes.flatMap(s => splitSentences(s?.narration).map(x => x.trim()).filter(Boolean));
-  return all.slice(1).some(s => restatesHook(hook, s));
+  const sentencesOf = s => splitSentences(s?.narration).map(x => x.trim()).filter(Boolean);
+  const near = [...sentencesOf(scenes[0]).slice(1), ...(scenes.length > 2 ? sentencesOf(scenes[1]) : [])];
+  return near.some(s => restatesHook(hook, s));
 }
 // True when the quality check says the hook is said twice. The app then puts back the
 // script's own opening and checks again; the recheck decides about any other notes.
@@ -224,4 +227,4 @@ const REPEAT_WORD = /repeat|repetit|twice|duplicat|redundan|again|same line|rest
 export function mentionsHookRepeat(notes = []) {
   return (Array.isArray(notes) ? notes : [notes]).some(n => HOOK_WORD.test(String(n || '')) && REPEAT_WORD.test(String(n || '')));
 }
-export const FLOW_RECHECK = 'The app just removed a repeated opening hook and put scene 1 back as the script first had it. Check carefully that the script still flows: scene 1 opens with a clear hook, each scene leads naturally into the next, nothing is missing or abrupt, and no line or idea is said twice. If the flow is broken, set pass to false and say where.';
+export const FLOW_RECHECK = 'The app just removed a repeated opening hook and put scene 1 back as the script first had it. Check carefully that the script still flows: scene 1 opens with a clear hook, each scene leads naturally into the next, nothing is missing or abrupt, and no line or idea is said twice in a row (the hook coming back at the end as the moral is fine). If the flow is broken, set pass to false and say where.';
