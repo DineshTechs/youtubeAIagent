@@ -6,7 +6,7 @@ import Series from '../models/Series.js';
 import Video from '../models/Video.js';
 import {env} from '../config/env.js';
 import {publicAccount} from '../services/youtube/youtubeAccount.js';
-import {getGlobalSettings} from '../services/ai/index.js';
+import {getAISettings} from '../services/ai/index.js';
 import {buildChannelProfile} from '../services/channelProfile.js';
 import {searchStock} from '../services/media/stockVideo.js';
 import {cleanQuery, factSettingsOf, STOCK_SOURCES} from '../utils/stockClips.js';
@@ -23,7 +23,7 @@ function profileRow(s) {
 
 r.get('/status', async (req, res) => {
   try {
-    await getGlobalSettings(); // loads saved keys into env
+    await getAISettings(); // loads saved keys into env
     const series = await Series.find({archived: {$ne: true}}).lean();
     res.json({keys: {pexels: Boolean(env.pexelsKey), pixabay: Boolean(env.pixabayKey)}, profiles: series.map(profileRow)});
   } catch (e) { res.status(500).json({error: e.message}); }
@@ -48,7 +48,7 @@ r.put('/profile/:id', async (req, res) => {
 // Live search: what Pexels / Pixabay would give for a phrase (nothing is downloaded).
 r.get('/search', async (req, res) => {
   try {
-    await getGlobalSettings();
+    await getAISettings();
     const q = cleanQuery(req.query.q);
     if (!q) return res.status(400).json({error: 'Type a few English words, e.g. "octopus underwater".'});
     const settings = factSettingsOf(isId(req.query.profileId) ? buildChannelProfile(await Series.findById(req.query.profileId).lean() || {}) : {});
