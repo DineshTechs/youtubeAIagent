@@ -24,7 +24,7 @@ function runFfmpeg(args) {
 export async function searchStock(source, query, opts, fetchImpl = fetch) {
   if (source === 'pexels') {
     if (!env.pexelsKey) return {skipped: 'no Pexels key'};
-    const r = await fetchImpl(`https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=20${opts.preferPortrait ? '&orientation=portrait' : ''}`, {headers: {Authorization: env.pexelsKey}});
+    const r = await fetchImpl(`https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(query)}&per_page=20${opts.preferPortrait ? '&orientation=portrait' : ''}`, {headers: {Authorization: env.pexelsKey}});
     if (!r.ok) throw Object.assign(new Error(`Pexels search failed (${r.status})`), {status: r.status});
     return {candidates: pexelsCandidates(await r.json(), opts)};
   }
