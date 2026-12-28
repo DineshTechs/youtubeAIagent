@@ -24,6 +24,7 @@ import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils
 import {addCastReference, referencesFor} from '../../utils/cloudflareImage.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
 import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS, polishScript} from '../../utils/scriptRevision.js';
+import {makeStoryPlan} from '../../utils/storyPlan.js';
 
 export const KINDS = ['script', 'pictures', 'voice'];
 export const MODES = ['order', 'one', 'each'];
@@ -95,6 +96,15 @@ export function createAiTestRunner(deps) {
       return c;
     });
     const topic = chosen.idea?.angle ? `${chosen.topic}. Angle: ${chosen.idea.angle}` : chosen.topic;
+    // Story plan first, like a real video (28 Dec 2026). Here the tested AI also reviews it.
+    if (!quick) await stage(run, item, 'Story plan', async s => {
+      const planned = await makeStoryPlan({writer: provider, reviewer: provider, topic, profile, language, maxSeconds: seconds, recentStories});
+      profile.storyPlan = planned.plan;
+      const scores = (planned.scores || []).filter(Number.isFinite);
+      s.detail = `${scores.length ? `Two plans scored ${scores.join(' / ')}; picked plan ${planned.best + 1}. ` : ''}${planned.problems.length ? `${planned.fixed ? 'Fixed' : 'Could not fix'}: ${planned.problems.map(p => clip(p, 120)).join(' · ')}. ` : 'No problems found. '}Hook: ${planned.plan.hook} · Mistake: ${clip(planned.plan.mistake, 120)} · Consequence: ${clip(planned.plan.consequence, 120)} · Lesson: ${clip(planned.plan.lesson, 140)} · Beats: ${planned.plan.beats.map(b => `${b.scene}. ${clip(b.event, 80)}`).join(' | ')}`;
+      if (planned.remaining.length) { s.status = 'warning'; s.detail += ` · Still open: ${planned.remaining.join('; ')}`; }
+      return planned;
+    }).catch(e => { if (e?.code === 'JOB_CANCELLED') throw e; });
     const storyArgs = {series, channelProfile: profile, characters, episodeNumber, topic, recentStories, language, format: channelProfile.content?.primaryFormat || 'Short', durationSec: seconds, hookStyle: channelProfile.content?.hookStyle, audience: channelProfile.audience?.description};
     let story = await stage(run, item, 'Script', async s => {
       const out = await provider.generateStory(storyArgs);

@@ -384,6 +384,19 @@ export function createBot({tg,api,scope,now=()=>Date.now()}){
       return;
     }
     // "🔁 Try again" on a failed Autopilot slot (message or /retry): confirm first.
+    // Story plan approval (28 Dec 2026): g:<jobId>:a (use) | n (another plan) | s (skip the video).
+    if(kind==='g'){
+      const [jobId,act]=key.split(':');
+      let st;try{st=await api('GET',`/agent/status/${jobId}`);}catch(e){await tg.answer(cb.id,'');return tg.send(chatId,`Could not open that plan: ${esc(e.message)}`);}
+      const sid=String(st?.payload?.seriesId||st?.job?.payload?.seriesId||'');
+      if(sid&&!scope(chatId).some(p=>p.id===sid)){await tg.answer(cb.id,'');return tg.send(chatId,'This chat does not control that profile.');}
+      try{
+        if(act==='s'){await api('POST',`/agent/cancel/${jobId}`);await tg.answer(cb.id,'Skipped');return tg.send(chatId,'⏭ Skipped: this video will not be made.');}
+        await api('POST',`/agent/plan/${jobId}`,{action:act==='a'?'approve':'new'});
+        await tg.answer(cb.id,act==='a'?'Using this story':'Writing another plan');
+        return tg.send(chatId,act==='a'?'✅ Using this story. You will get a message when the video is ready.':'🔄 Writing another plan…');
+      }catch(e){await tg.answer(cb.id,'');return tg.send(chatId,esc(e.message));}
+    }
     if(kind==='y'||kind==='Y'){
       await tg.answer(cb.id,'');
       let run;try{run=await api('GET',`/autopilot/runs/${key}`);}catch(e){return tg.send(chatId,`Could not open that slot: ${esc(e.message)}`);}

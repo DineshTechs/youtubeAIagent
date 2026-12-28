@@ -12,8 +12,10 @@ export function sceneCountFor(maxSeconds = 60) {
   return {min: Math.max(4, Math.min(max - 1, ideal - 1)), max};
 }
 
-export function sceneRule(maxSeconds = 60) {
+export function sceneRule(maxSeconds = 60, {planned = false} = {}) {
   const {min, max} = sceneCountFor(maxSeconds);
+  // With an approved story plan (28 Dec 2026) the plan carries the story shape: fewer rules for the writer.
+  if (planned) return `one scene per beat of the approved story plan, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene); ${NARRATION_RULE}; ${STORY_MUSTS}`;
   return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene), so the picture changes often; ${STORY_SHAPE}; ${NARRATION_RULE}; ${STORY_MUSTS}`;
 }
 

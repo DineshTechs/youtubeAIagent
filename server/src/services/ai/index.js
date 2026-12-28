@@ -194,12 +194,17 @@ export async function getActiveProvider() {
   const { order, fallbackEnabled, meta } = priorityOf(settings);
   const chain = chainFor({ order, fallbackEnabled, configured: p => meta[p]?.configured });
   if (!chain.length) return makeTextProvider(settings.activeProvider, settings);   // gives the "add a key" error
-  return createFallbackProvider(chain.map(id => ({ id, name: meta[id].name, make: () => makeTextProvider(id, settings) })));
+  const entry = id => ({ id, name: meta[id].name, make: () => makeTextProvider(id, settings) });
+  // A chosen reviewer (even one not in the order, e.g. paid DeepSeek) checks first, if it has a key.
+  const rv = String(settings.text?.reviewer || 'auto');
+  const reviewerFirst = rv !== 'auto' && meta[rv]?.configured ? entry(rv) : null;
+  return createFallbackProvider(chain.map(entry), { reviewerFirst });
 }
 
 // Saves the priority order (enabled providers, first = main) and whether to fall back.
-export async function setTextPriority({ order, fallbackEnabled } = {}) {
+export async function setTextPriority({ order, fallbackEnabled, reviewer } = {}) {
   const set = {};
+  if (reviewer !== undefined) { const r = String(reviewer || 'auto'); if (r !== 'auto' && !PROVIDERS.includes(r)) throw Object.assign(new Error('Unknown script reviewer.'), { status: 400 }); set['text.reviewer'] = r; }
   if (Array.isArray(order)) {
     const clean = order.map(String).filter((p, i, a) => PROVIDERS.includes(p) && a.indexOf(p) === i);
     if (!clean.length) throw Object.assign(new Error('Keep at least one script provider switched on.'), { status: 400 });
@@ -251,7 +256,7 @@ export async function getAISettings() {
   return {
     activeProvider: (({ order, fallbackEnabled, meta }) => chainFor({ order, fallbackEnabled, configured: p => meta[p]?.configured })[0])(priorityOf(settings)) || settings.activeProvider,
     providers: providerMeta(settings),
-    textPriority: (({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(priorityOf(settings)),
+    textPriority: { ...(({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(priorityOf(settings)), reviewer: settings.text?.reviewer || 'auto' },
     imagePriority: (({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(mediaPriorityOf(settings, 'image')),
     ttsPriority: (({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(mediaPriorityOf(settings, 'tts')),
     media,

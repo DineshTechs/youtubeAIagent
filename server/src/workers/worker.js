@@ -23,6 +23,8 @@ import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
 import {reviseScript,revisionRecheck,MAX_FIX_ROUNDS,polishScript} from '../utils/scriptRevision.js';
+import {makeStoryPlan} from '../utils/storyPlan.js';
+import {planApprovalOn,askPlanApproval} from '../services/story/planApproval.js';
 import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
@@ -166,6 +168,8 @@ async function runJob(job){
       const episodeNumber=(await Story.countDocuments({seriesId:series._id}))+1;
       await updateJob(jobId,8,'SCRIPT_GENERATING','Generating original story.');
       const aiProvider=await getActiveProvider();
+      // A different AI checks the writer's work when one is available (28 Dec 2026).
+      const qaAI=()=>typeof aiProvider?.reviewer==='function'?aiProvider.reviewer():aiProvider;
       await updateJob(jobId,7,'AI_PROVIDER',aiProvider.chain?.length>1?`Script AI in priority order: ${aiProvider.chain.join(' → ')} (the next is tried if one fails).`:`Using ${aiProvider.chain?.[0]||job.payload?.aiProvider||'active'} AI provider.`);
       const recentStories=await Story.find({seriesId:series._id}).sort({createdAt:-1}).limit(12).select('title topic').lean();
       // Retention settings for the script: hook rules, length, loop ending, multi-part stories
@@ -202,6 +206,27 @@ async function runJob(job){
         if(r&&Number(r.cursor)===topicCursorNow&&Number(r.fails)>=1){await advanceTopic();await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:'This topic has now failed twice in a row; the topic queue moves on to the next topic.'}}});}
         else{await Series.findByIdAndUpdate(series._id,{$set:{topicRetry:{cursor:topicCursorNow,fails:1,reason:String(reason||'').slice(0,200),at:new Date()}}});await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'The topic stays first in the queue, so the next attempt tries it again with a new script.'}}});}
       };
+      // Plan the story first (28 Dec 2026): two plans, a different AI picks and checks the
+      // better one, the writer fixes its problems, and (optionally) you approve it in Telegram.
+      {
+        const logLine=async(message,level='info')=>GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level,message}}});
+        const planTopic=chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic;
+        for(let round=1;round<=3;round++){
+          let planned;
+          try{
+            planned=await traceStage(jobId,'STORY_PLAN',{topic:planTopic,round},()=>makeStoryPlan({writer:aiProvider,reviewer:()=>qaAI(),topic:planTopic,profile:channelProfile,language:scriptLanguage,maxSeconds:scriptSeconds,recentStories,log:(m,l)=>logLine(m,l)}),{provider:job.payload?.aiProvider||'active'});
+          }catch(e){if(e?.code==='JOB_CANCELLED')throw e;await logLine(`Could not plan the story (${String(e.message).slice(0,200)}); writing it without a plan.`,'warning');break;}
+          const scores=(planned.scores||[]).filter(Number.isFinite);
+          await logLine(`Story plan ${round>1?`${round} `:''}ready${scores.length?` (reviewer scores ${scores.join(' / ')}, picked plan ${planned.best+1})`:''}${planned.problems.length?`; ${planned.fixed?'fixed':'could not fix'}: ${planned.problems.join('; ').slice(0,300)}`:'; no problems found'}${planned.remaining.length?`. Still open: ${planned.remaining.join('; ').slice(0,200)}`:''}. Hook: ${planned.plan.hook}. Lesson: ${planned.plan.lesson}`);
+          channelProfile={...channelProfile,storyPlan:planned.plan};
+          if(!planApprovalOn(series))break;
+          const answer=await askPlanApproval({jobId,series,plan:planned.plan,round,review:planned,checkCancelled:()=>assertNotCancelled(jobId,null),log:m=>logLine(m)});
+          if(answer==='approved'){await logLine('You approved the story plan in Telegram.');break;}
+          if(answer==='timeout'){await logLine('No answer to the story plan in time; using it.');break;}
+          if(round===3){await logLine('Third plan: using it (no more new plans for this video).');break;}
+          await logLine('You asked for another story plan.');
+        }
+      }
       let storyData=await traceStage(jobId,'STORY_GENERATION',{topic:generationTopic,topicAngle:chosen.idea?.angle||null,language:series.language||'English',topicSource:chosen.source,episodeNumber,seriesId:series._id,niche:series.niche,channelProfile:channelProfileSummary(channelProfile),contentStrategy:series.contentStrategy||null,channelResearch:series.channelResearch?.strategy||null,recentStories,characterCount:characters.length,provider:job.payload?.aiProvider||'active'},()=>aiProvider.generateStory({series,channelProfile,characters,episodeNumber,topic:chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic,recentStories,language:channelProfile.language,format:job.payload?.format||channelProfile.content.primaryFormat||'Short',durationSec:job.payload?.durationSec||engStory.targetSeconds||55,hookStyle:job.payload?.hookStyle||channelProfile.content.hookStyle,audience:job.payload?.audience||channelProfile.audience.description}),{provider:job.payload?.aiProvider||'active',topicSource:chosen.source||(chosen.topic?'topic-queue':'ai-selected')});
       // Too thin a script (a 3-word scene, far too few words for the length, a repeated
       // sentence) is written once more with the problems spelled out.
@@ -282,7 +307,7 @@ async function runJob(job){
       if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
       storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(searchPhrase?{searchPhrase}:{}),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:openingHookResult.applied?(openingHookResult.inserted?`Opening hook inserted into spoken scene 1 narration (${requestedLanguage}).`:'Opening hook already present in scene 1 narration.'):`Opening hook not inserted: ${openingHookResult.reason}`,level:openingHookResult.applied?'info':'warning'}}});
-      let qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
+      let qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>qaAI().qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
       await updateJob(jobId,22,'SCRIPT_QA',`Script QA ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}). YouTube Skills: ${youtubeOptimization.successCount}/${youtubeOptimization.totalSkills} completed, ${youtubeOptimization.skippedCount} skipped, ${youtubeOptimization.failedCount} failed.`);
       // The check says the hook is said twice and the app changed the opening: put back the
       // script's own opening (nothing else is cut), check length and junk again, then run the
@@ -294,7 +319,7 @@ async function runJob(job){
         const target=job.payload?.durationSec||engStory.targetSeconds||55;
         const junkAfter=scriptJunk(storyData,{targetSeconds:target,language:channelProfile.language});
         if(junkAfter.junk){await topicFailed('junk after hook repair');throw new Error(`Script rejected after removing the repeated hook: ${junkAfter.reasons.join('; ')}.`);}
-        qa=await traceStage(jobId,'SCRIPT_QA_RECHECK',{title:storyData?.title,sceneCount:storyData.scenes.length,openingHook:openingHookResult},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile,focus:FLOW_RECHECK}),{provider:job.payload?.aiProvider||'active'});
+        qa=await traceStage(jobId,'SCRIPT_QA_RECHECK',{title:storyData?.title,sceneCount:storyData.scenes.length,openingHook:openingHookResult},()=>qaAI().qualityCheck({story:storyData,series,channelProfile,focus:FLOW_RECHECK}),{provider:job.payload?.aiProvider||'active'});
         await updateJob(jobId,22,'SCRIPT_QA',`Script QA recheck ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}) after removing the repeated hook.`);
       }
       // Still failing (27 Dec 2026): the same AI fixes exactly the problems the check named,
@@ -308,7 +333,7 @@ async function runJob(job){
         storyData=rev.story;
         openingHookResult=applyOpeningHook(storyData,requestedLanguage);
         ensureClosingLine(storyData,channelProfile.characters);
-        qa=await traceStage(jobId,'SCRIPT_QA_REVISED',{title:storyData?.title,sceneCount:storyData.scenes.length,fixed:problems,round},()=>aiProvider.qualityCheck({story:storyData,series,channelProfile,focus:revisionRecheck(problems)}),{provider:job.payload?.aiProvider||'active'});
+        qa=await traceStage(jobId,'SCRIPT_QA_REVISED',{title:storyData?.title,sceneCount:storyData.scenes.length,fixed:problems,round},()=>qaAI().qualityCheck({story:storyData,series,channelProfile,focus:revisionRecheck(problems)}),{provider:job.payload?.aiProvider||'active'});
         await updateJob(jobId,22,'SCRIPT_QA',`Script QA after fix round ${round} ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}).`);
       }
       if(!qa.pass){await topicFailed('script QA');throw new Error(`Script QA failed: ${(qa.notes||[]).join('; ')}`);}
@@ -317,12 +342,12 @@ async function runJob(job){
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Script passed (${qa.score ?? 'n/a'}) with notes: ${(qa.notes||[]).join('; ').slice(0,300)}. Improving the script on these points, then checking it again.`}}});
         const pol=await polishScript({provider:aiProvider,story:storyData,qa,language:channelProfile.language,maxSeconds:job.payload?.durationSec||engStory.targetSeconds||55,
           after:s=>{applyOpeningHook(s,requestedLanguage);ensureClosingLine(s,channelProfile.characters);},
-          check:(s,focus)=>traceStage(jobId,'SCRIPT_QA_IMPROVED',{title:s?.title,sceneCount:s.scenes.length,improved:(qa.notes||[]).slice(0,8)},()=>aiProvider.qualityCheck({story:s,series,channelProfile,focus}),{provider:job.payload?.aiProvider||'active'})});
+          check:(s,focus)=>traceStage(jobId,'SCRIPT_QA_IMPROVED',{title:s?.title,sceneCount:s.scenes.length,improved:(qa.notes||[]).slice(0,8)},()=>qaAI().qualityCheck({story:s,series,channelProfile,focus}),{provider:job.payload?.aiProvider||'active'})});
         if(pol.polished){storyData=pol.story;qa=pol.qa;openingHookResult=applyOpeningHook(storyData,requestedLanguage);}
         await updateJob(jobId,22,'SCRIPT_QA',pol.polished?`Improved script passed its check (${qa.score ?? 'n/a'}).`:`Kept the passed script: ${pol.why}.`);
       }
       await advanceTopic();
-      story=await Story.create({...storyData,seriesId:series._id,episodeNumber,qa,youtubeOptimization,channelProfile});
+      story=await Story.create({...storyData,seriesId:series._id,episodeNumber,qa,youtubeOptimization,channelProfile:{...channelProfile,storyPlan:undefined},plan:channelProfile.storyPlan||null});
       video=await Video.create({storyId:story._id,seriesId:series._id,title:story.title,status:'ASSETS_GENERATING',qa,statusHistory:[{status:'ASSETS_GENERATING',message:'Video created; media generation started.',attempt:0,source:'VIDEO'}]});
       await GenerationJob.findByIdAndUpdate(jobId,{$set:{videoId:video._id}});
     }

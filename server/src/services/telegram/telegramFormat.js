@@ -15,7 +15,8 @@ export const EVENTS=[
   // 27 Dec 2026
   {id:'dailyReport',label:'Daily report (videos, views, subscribers, AI use)',icon:'📊',default:true},
   {id:'topics',label:'Topic queue refilled automatically',icon:'🗂',default:true},
-  {id:'comments',label:'New viewer comments with a reply to approve',icon:'💬',default:true}
+  {id:'comments',label:'New viewer comments with a reply to approve',icon:'💬',default:true},
+  {id:'storyPlan',label:'Story plans to approve (when "Approve story plans" is on)',icon:'📝',default:true}
 ];
 const EVENT_IDS=new Set(EVENTS.map(e=>e.id));
 export function eventSettings(saved={}){return Object.fromEntries(EVENTS.map(e=>[e.id,typeof saved?.[e.id]==='boolean'?saved[e.id]:e.default]));}
@@ -74,6 +75,6 @@ export function publicSettings(doc={}){
   const d=doc||{};
   return {enabled:Boolean(d.enabled),hasToken:Boolean(d.botToken),tokenUnreadable:Boolean(d.botToken)&&!decryptSecret(d.botToken),botUsername:d.botUsername||'',
     chats:(d.chats||[]).map(c=>({chatId:String(c.chatId),title:c.title||'',type:c.type||''})),events:eventSettings(d.events),eventCatalog:EVENTS.map(({id,label,icon})=>({id,label,icon})),
-    sendVideoOnReady:d.sendVideoOnReady!==false,reportTime:reportTimeOf(d),commandsEnabled:d.commandsEnabled===true,lastError:d.lastError||'',lastSentAt:d.lastSentAt||null};
+    sendVideoOnReady:d.sendVideoOnReady!==false,reportTime:reportTimeOf(d),approvePlans:Boolean(d.approvePlans),planWaitMinutes:Number(d.planWaitMinutes)||20,commandsEnabled:d.commandsEnabled===true,lastError:d.lastError||'',lastSentAt:d.lastSentAt||null};
 }
 

@@ -26,7 +26,7 @@ test('per-profile event switches and defaults', () => {
   assert.equal(shouldSend({...tg, enabled: false}, 'approved'), false);
   assert.equal(shouldSend({...tg, chats: []}, 'approved'), false);
   assert.equal(shouldSend(undefined, 'approved'), false);
-  assert.equal(EVENTS.length, 13);   // + daily report, topic refill, comments (27 Dec 2026)
+  assert.equal(EVENTS.length, 14);   // + daily report, topic refill, comments (27 Dec 2026), story plan (28 Dec 2026)
 });
 
 test('messages are HTML-escaped and carry useful context', () => {

@@ -13,6 +13,8 @@ const schema = new mongoose.Schema({
     // Order in which script providers are tried; the next one is used when one fails.
     priority: { type: [String], default: undefined },
     fallbackEnabled: { type: Boolean, default: true },
+    // Which AI checks the writer's work (28 Dec 2026): 'auto' = another AI from the order, else a provider id.
+    reviewer: { type: String, default: 'auto' },
     temperature: { type: Number, default: 0.7, min: 0, max: 2 },
     maxOutputTokens: { type: Number, default: 2600, min: 100, max: 20000 }
   },

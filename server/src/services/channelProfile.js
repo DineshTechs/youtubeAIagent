@@ -1,3 +1,5 @@
+import {planDirective} from '../utils/storyPlan.js';
+import {exampleDirective} from '../utils/storyExamples.js';
 import {characterDirectives} from '../utils/characterRules.js';
 import {retentionDirectives} from '../utils/retention.js';
 import {searchTitleDirective} from '../utils/searchTitle.js';
@@ -79,5 +81,10 @@ export function profileDirectives(profile={}){
   const r=retentionDirectives(profile?.retention);
   if(r)out.push(r);
   out.push(searchTitleDirective());
+  // 28 Dec 2026: the story is planned first; the writer gets the plan and two example scripts.
+  const plan=planDirective(profile?.storyPlan);
+  if(plan)out.push(plan);
+  const ex=exampleDirective(profile);
+  if(ex)out.push(ex);
   return out.join(' ');
 }

@@ -50,6 +50,8 @@ export async function updateSettings(seriesId,input={}){
   if(input.clearToken===true){set.botToken=null;set.botUsername='';set.enabled=false;}
   if(typeof input.enabled==='boolean')set.enabled=input.enabled;
   if(typeof input.sendVideoOnReady==='boolean')set.sendVideoOnReady=input.sendVideoOnReady;
+  if(typeof input.approvePlans==='boolean')set.approvePlans=input.approvePlans;
+  if(input.planWaitMinutes!==undefined){const m=Math.round(Number(input.planWaitMinutes));if(!(m>=2&&m<=180))throw httpError('Plan wait time must be 2-180 minutes.');set.planWaitMinutes=m;}
   if(typeof input.commandsEnabled==='boolean')set.commandsEnabled=input.commandsEnabled;
   if(input.events&&typeof input.events==='object')set.events=Object.fromEntries(Object.entries(input.events).filter(([k,v])=>EVENT_IDS.has(k)&&typeof v==='boolean'));
   if(input.reportTime!==undefined){const t=normalizeReportTime(input.reportTime);if(!t)throw httpError('Daily report time must look like 20:00.');set.reportTime=t;}

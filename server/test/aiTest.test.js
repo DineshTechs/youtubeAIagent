@@ -70,7 +70,7 @@ test('a script test runs every stage and returns the script; the topic queue is 
   const run = await until(runner, started.id);
   assert.equal(run.status, 'done');
   const item = run.items[0];
-  assert.deepEqual(item.stages.map(s => s.name), ['Topic', 'Script', 'Length check', 'Junk check', 'YouTube Skills (11)', 'Opening hook', 'Ending and title', 'Quality check']);
+  assert.deepEqual(item.stages.map(s => s.name), ['Topic', 'Story plan', 'Script', 'Length check', 'Junk check', 'YouTube Skills (11)', 'Opening hook', 'Ending and title', 'Quality check']);
   assert.match(item.stages[0].detail, /queue is not moved/);
   assert.equal(item.output.title, 'नया शीर्षक', 'the YouTube Skills title is applied, like a real video');
   assert.equal(item.output.scenes.length, 6);
