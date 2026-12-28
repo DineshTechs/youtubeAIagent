@@ -32,7 +32,7 @@ test('fact profiles have their own settings, script rules and check', () => {
   const series = {name: 'Science', niche: 'Amazing Science facts', language: 'Hindi', channelProfile: {content: {videoStyle: 'facts', durationSec: 90}, factVideo: {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6}}};
   const p = buildChannelProfile(series);
   assert.equal(p.content.videoStyle, 'facts'); assert.ok(isFactProfile(p)); assert.ok(isFactStyle(p));
-  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false});
+  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false, scriptCheck: 'fact'});
   assert.equal(factSettingsOf({factVideo: {aiOnly: true}}).aiOnly, true, '"AI pictures only"');
   assert.equal(buildChannelProfile({name: 'K'}).content.videoStyle, 'story');
   assert.deepEqual(factSettingsOf({}).sources, ['pexels', 'pixabay']);
@@ -48,4 +48,19 @@ test('fact profiles have their own settings, script rules and check', () => {
   assert.match(refillInstruction({facts: true}), /fact channel/);
   assert.equal(needsRefill({topicIdeas: [], topicHistory: []}, {facts: true}), true, 'a new fact profile gets its first topics');
   assert.equal(needsRefill({topicIdeas: [], topicHistory: []}, {}), false);
+});
+
+import {revisionInstruction, applyRevision} from '../src/utils/scriptRevision.js';
+import {FACT_CHECK_LABELS, FACT_POINTS, FACT_FAIL_POINTS} from '../src/utils/storyCraft.js';
+test('fact videos: their own fix rules, search words kept, simple (MoneyPrinterTurbo) check option', () => {
+  const f = revisionInstruction({facts: true});
+  assert.match(f, /every fact is true and well established/); assert.match(f, /stockQuery/); assert.doesNotMatch(f, /core truth or lesson/);
+  assert.match(revisionInstruction({}), /core truth or lesson/);
+  const r = applyRevision({scenes: [{sceneNumber: 1, narration: 'a', stockQuery: 'octopus underwater'}]}, {scenes: [{sceneNumber: 1, narration: 'b'}]});
+  assert.equal(r.story.scenes[0].stockQuery, 'octopus underwater', 'kept when the fix leaves it out');
+  assert.equal(applyRevision({scenes: [{sceneNumber: 1, narration: 'a', stockQuery: 'x'}]}, {scenes: [{sceneNumber: 1, narration: 'b', stockQuery: 'deep sea'}]}).story.scenes[0].stockQuery, 'deep sea');
+  assert.equal(factSettingsOf({}).scriptCheck, 'fact');
+  assert.equal(factSettingsOf({factVideo: {scriptCheck: 'simple'}}).scriptCheck, 'simple');
+  assert.deepEqual(FACT_CHECK_LABELS.map(l => l[0]), FACT_POINTS);
+  assert.deepEqual(FACT_CHECK_LABELS.filter(l => l[2]).map(l => l[0]), FACT_FAIL_POINTS);
 });

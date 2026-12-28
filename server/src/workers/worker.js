@@ -241,7 +241,7 @@ async function runJob(job){
           // 27 Dec 2026: expand / fix the SAME story first (keeps a good story, adds explanation);
           // only if that does not help is a new script written, as before.
           let fixedInPlace=false;
-          const rev=await reviseScript({provider:aiProvider,story:storyData,problems:shape.problems,language:channelProfile.language,maxSeconds:target});
+          const rev=await reviseScript({provider:aiProvider,story:storyData,problems:shape.problems,language:channelProfile.language,maxSeconds:target,facts:isFactProfile(channelProfile)});
           if(rev.revised){
             const shapeR=scriptShape(rev.story,{targetSeconds:target,language:channelProfile.language});
             if(shapeR.problems.length<shape.problems.length+(shapeR.ok?1:0)){storyData=rev.story;fixedInPlace=true;await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:shapeR.ok?'info':'warning',message:shapeR.ok?`Fixed the same script: fine now (${shapeR.words} words).`:`Fixed the same script; better but still: ${shapeR.problems.join('; ')}.`}}});}
@@ -310,7 +310,10 @@ async function runJob(job){
       if(arc.parts>1)storyData.title=titleWithPart(storyData.title,arc,requestedLanguage);
       storyData.pipelineData={...(storyData.pipelineData||{}),mood:storyMood(storyData),...(searchPhrase?{searchPhrase}:{}),...(arc.parts>1?{arc:{arcId:arc.continues?arc.arcId:null,part:arc.part,parts:arc.parts,topic:storyData.topic||generationTopic||''}}:{})};
       await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),message:openingHookResult.applied?(openingHookResult.inserted?`Opening hook inserted into spoken scene 1 narration (${requestedLanguage}).`:'Opening hook already present in scene 1 narration.'):`Opening hook not inserted: ${openingHookResult.reason}`,level:openingHookResult.applied?'info':'warning'}}});
-      let qa=await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>qaAI().qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
+      // Fact profiles with "Simple (MoneyPrinterTurbo way)" skip the AI check (28 Dec 2026): only the app's length and junk checks above apply.
+      const simpleCheck=isFactProfile(channelProfile)&&factSettingsOf(channelProfile).scriptCheck==='simple';
+      let qa=simpleCheck?{pass:true,score:null,notes:[],skipped:'simple check (MoneyPrinterTurbo way)'}:await traceStage(jobId,'SCRIPT_QA',{title:storyData?.title,sceneCount:Array.isArray(storyData?.scenes)?storyData.scenes.length:0,openingHook:openingHookResult},()=>qaAI().qualityCheck({story:storyData,series,channelProfile}),{provider:job.payload?.aiProvider||'active'});
+      if(simpleCheck)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:'Script check: simple (MoneyPrinterTurbo way) — no AI quality check for this fact profile; only the length and junk checks ran.'}}});
       await updateJob(jobId,22,'SCRIPT_QA',`Script QA ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}). YouTube Skills: ${youtubeOptimization.successCount}/${youtubeOptimization.totalSkills} completed, ${youtubeOptimization.skippedCount} skipped, ${youtubeOptimization.failedCount} failed.`);
       // The check says the hook is said twice and the app changed the opening: put back the
       // script's own opening (nothing else is cut), check length and junk again, then run the
@@ -331,7 +334,7 @@ async function runJob(job){
       for(let round=1;round<=MAX_FIX_ROUNDS&&!qa.pass;round++){
         const problems=(qa.notes||[]).slice(0,10), reviseSeconds=job.payload?.durationSec||engStory.targetSeconds||55;
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Quality check failed (${qa.score ?? 'n/a'}): ${problems.join('; ').slice(0,300)}. Fixing exactly these problems in the same script (round ${round} of ${MAX_FIX_ROUNDS}), then checking it again.`}}});
-        const rev=await reviseScript({provider:aiProvider,story:storyData,problems,language:channelProfile.language,maxSeconds:reviseSeconds});
+        const rev=await reviseScript({provider:aiProvider,story:storyData,problems,language:channelProfile.language,maxSeconds:reviseSeconds,facts:isFactProfile(channelProfile)});
         if(!rev.revised){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`The script could not be fixed: ${rev.why}.`}}});break;}
         storyData=rev.story;
         openingHookResult=applyOpeningHook(storyData,requestedLanguage);
@@ -343,7 +346,7 @@ async function runJob(job){
       // Passed with notes (28 Dec 2026): one improvement round; kept only if it passes again.
       if((qa.notes||[]).length){
         await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Script passed (${qa.score ?? 'n/a'}) with notes: ${(qa.notes||[]).join('; ').slice(0,300)}. Improving the script on these points, then checking it again.`}}});
-        const pol=await polishScript({provider:aiProvider,story:storyData,qa,language:channelProfile.language,maxSeconds:job.payload?.durationSec||engStory.targetSeconds||55,
+        const pol=await polishScript({provider:aiProvider,facts:isFactProfile(channelProfile),story:storyData,qa,language:channelProfile.language,maxSeconds:job.payload?.durationSec||engStory.targetSeconds||55,
           after:s=>{applyOpeningHook(s,requestedLanguage);ensureClosingLine(s,channelProfile.characters);},
           check:(s,focus)=>traceStage(jobId,'SCRIPT_QA_IMPROVED',{title:s?.title,sceneCount:s.scenes.length,improved:(qa.notes||[]).slice(0,8)},()=>qaAI().qualityCheck({story:s,series,channelProfile,focus}),{provider:job.payload?.aiProvider||'active'})});
         if(pol.polished){storyData=pol.story;qa=pol.qa;openingHookResult=applyOpeningHook(storyData,requestedLanguage);}

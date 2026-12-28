@@ -9,7 +9,8 @@ export const DEFAULT_FACT_SETTINGS = {
   aiFallback: true,                  // no fitting clip → an AI picture for that scene
   minClipSeconds: 4,                 // shorter clips are skipped (a clip is looped if shorter than its scene)
   preferPortrait: true,              // vertical clips first; landscape clips are cropped
-  aiOnly: false                      // 28 Dec 2026: no stock search at all, AI pictures for every scene
+  aiOnly: false,                     // 28 Dec 2026: no stock search at all, AI pictures for every scene
+  scriptCheck: 'fact'                // 'fact' = AI fact check (default) | 'simple' = MoneyPrinterTurbo way, no AI check
 };
 export function factSettingsOf(profile = {}) {
   const f = profile?.factVideo || {};
@@ -19,7 +20,8 @@ export function factSettingsOf(profile = {}) {
     aiFallback: f.aiFallback !== false,
     minClipSeconds: Math.min(15, Math.max(1, Number(f.minClipSeconds) || DEFAULT_FACT_SETTINGS.minClipSeconds)),
     preferPortrait: f.preferPortrait !== false,
-    aiOnly: f.aiOnly === true
+    aiOnly: f.aiOnly === true,
+    scriptCheck: f.scriptCheck === 'simple' ? 'simple' : 'fact'
   };
 }
 export const isFactStyle = profile => String(profile?.content?.videoStyle || '') === 'facts';

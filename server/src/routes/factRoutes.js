@@ -11,6 +11,7 @@ import {buildChannelProfile} from '../services/channelProfile.js';
 import {searchStock} from '../services/media/stockVideo.js';
 import {cleanQuery, factSettingsOf, STOCK_SOURCES} from '../utils/stockClips.js';
 import {remainingTopics} from '../utils/topicQueue.js';
+import {FACT_CHECK_LABELS} from '../utils/storyCraft.js';
 
 const r = Router();
 const isId = v => /^[a-f0-9]{24}$/i.test(String(v || ''));
@@ -25,7 +26,7 @@ r.get('/status', async (req, res) => {
   try {
     await getAISettings(); // loads saved keys into env
     const series = await Series.find({archived: {$ne: true}}).lean();
-    res.json({keys: {pexels: Boolean(env.pexelsKey), pixabay: Boolean(env.pixabayKey)}, profiles: series.map(profileRow)});
+    res.json({keys: {pexels: Boolean(env.pexelsKey), pixabay: Boolean(env.pixabayKey)}, profiles: series.map(profileRow), factCheck: FACT_CHECK_LABELS.map(([id, text, fails]) => ({id, text, fails}))});
   } catch (e) { res.status(500).json({error: e.message}); }
 });
 

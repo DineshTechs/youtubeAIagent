@@ -562,3 +562,6 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .factScenes th,.factScenes td{border-bottom:1px solid var(--border);padding:6px;vertical-align:top;text-align:left}
 .factScenes td:nth-child(2){max-width:420px}
 .factStill{width:54px;height:96px;object-fit:cover;border-radius:6px;display:block;margin-bottom:4px}
+.factCheckBox{margin:10px 0;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
+.factCheckList{list-style:none;padding:0;margin:6px 0;display:grid;gap:6px;font-size:13.5px}
+.factCheckList .pill{min-width:44px;text-align:center;display:inline-block}

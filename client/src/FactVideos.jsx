@@ -6,7 +6,7 @@ import {useEffect, useState} from 'react';
 const STEPS = [
   ['Topic', 'Next topic from the profile\'s queue (refilled with fact topics automatically), or the one you type.'],
   ['Fact script', 'The script AI writes 4–6 true, well-known facts in spoken Hindi: each with why or how, and an everyday comparison. The most surprising fact comes last. Each scene also gets a short English search phrase for its clip.'],
-  ['Fact check', 'A reviewer AI checks every fact is true, explained simply, not repeated and free of grammar mistakes. A false or doubtful fact fails the script; it is then fixed or rewritten.'],
+  ['Fact check', 'A reviewer AI checks every fact is true, explained simply, not repeated and free of grammar mistakes (its own check, not the story check). A false or doubtful fact fails the script; it is then fixed or rewritten. Or choose “Simple, like MoneyPrinterTurbo”: no AI check.'],
   ['Stock clips', 'For every scene the phrase is searched on Pexels / Pixabay (in your order). The best vertical HD clip is downloaded; the same clip is never used twice in one video. No clip fits → an AI picture (if allowed). With “AI pictures only”, no clips are searched and every scene gets an AI picture.'],
   ['Voice & captions', 'The same narration voices, word-by-word captions, music and checks as your story videos.'],
   ['Render & upload', 'Clips are cut or looped to each scene\'s narration, cropped to 9:16, joined, then sent for approval / uploaded like any other video.']
@@ -41,14 +41,14 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   const profile = status?.profiles.find(p => p.id === pid) || null;
   useEffect(() => {
     if (!profile) { setForm(null); return; }
-    setForm({niche: profile.niche || '', videoStyle: profile.videoStyle, sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false});
+    setForm({niche: profile.niche || '', videoStyle: profile.videoStyle, sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
   }, [pid, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!profile || !form) return;
     setBusy(true); setMsg('');
     try {
-      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, videoStyle: form.videoStyle, factVideo: {...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
+      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, videoStyle: form.videoStyle, factVideo: {...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
       setMsg('Fact video settings saved for this profile.'); await load();
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
@@ -91,10 +91,18 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
         <div className="formGrid">
           <label className="field"><span>Video style</span><select value={form.videoStyle} onChange={e => setForm(f => ({...f, videoStyle: e.target.value}))}><option value="facts">Fact video (stock clips)</option><option value="story">Story video (AI pictures)</option></select></label>
           <label className="field"><span>Niche (what the facts are about)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. Amazing Science facts"/></label>
+          <label className="field"><span>Script check</span><select value={form.scriptCheck} onChange={e => setForm(f => ({...f, scriptCheck: e.target.value}))}><option value="fact">Fact check (recommended)</option><option value="simple">Simple, like MoneyPrinterTurbo (no AI check)</option></select></label>
           <label className="field"><span>Clip sources (in order)</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
           {form.sources !== 'ai' && <><label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>
           <label className="toggle"><input type="checkbox" checked={form.aiFallback} onChange={e => setForm(f => ({...f, aiFallback: e.target.checked}))}/><span><b>AI picture when no clip fits</b><small>Off: the video stops instead, so you can change that scene's search words.</small></span></label>
           <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to fill 9:16.</small></span></label></>}
+        </div>
+        <div className="factCheckBox">
+          {form.scriptCheck === 'simple'
+            ? <p className="small"><b>Simple check:</b> like MoneyPrinterTurbo, the script is used as the AI wrote it. Only the app's own checks run (long enough, not junk). Cheaper and faster, but a wrong fact is not caught.</p>
+            : <><p className="small"><b>Fact check:</b> a reviewer AI (a different AI than the writer when you have one, see Settings → Script reviewer) checks every fact video script on these points. <span className="pill status-failed">fails</span> = the script is fixed (up to 2 rounds) or rewritten; <span className="pill">note</span> = improved once if possible, never fails the video.</p>
+              <ul className="factCheckList">{(status?.factCheck || []).map(c => <li key={c.id}><span className={`pill ${c.fails ? 'status-failed' : ''}`}>{c.fails ? 'fails' : 'note'}</span> {c.text}</li>)}</ul>
+              <p className="muted small">Story videos (Kalyug) use their own, different story check.</p></>}
         </div>
         <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save fact video settings'}</button>{msg && <span className="muted small">{msg}</span>}</div>
       </>}

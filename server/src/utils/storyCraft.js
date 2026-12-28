@@ -115,3 +115,13 @@ export function qaPack(profile) {
     ? {checklist: factChecklist(), answerRule: FACT_ANSWER_RULE, json: FACT_QA_JSON, points: FACT_POINTS, failPoints: FACT_FAIL_POINTS}
     : {checklist: storyChecklist(), answerRule: QA_ANSWER_RULE, json: QA_JSON, points: QA_POINTS, failPoints: QA_FAIL_POINTS};
 }
+// The fact check in plain words, for the Fact Videos tab (28 Dec 2026). Same points as factChecklist().
+export const FACT_CHECK_LABELS = [
+  ['a', 'Every fact is true and well established — no invented numbers, dates, names or studies', true],
+  ['b', 'The hook makes the viewer curious', false],
+  ['c', 'Each fact is explained simply (why or how, with an everyday comparison), not a list of notes', true],
+  ['d', 'Nothing is said twice in a row, no padding', true],
+  ['e', 'No grammar or wrong-word mistakes in the narration', true],
+  ['f', 'The most surprising fact comes last and the ending invites a comment', false],
+  ['g', 'Every scene has good search words for its clip', false]
+];
