@@ -30,10 +30,10 @@ const envValue = name => String(process.env[name] || '').trim();
 // Values from .env at start-up, so removing a dashboard key falls back to them.
 const ORIGINAL = Object.fromEntries(Object.values(TEXT_CATALOG).filter(c => c.envField).map(c => [c.envField, env[c.envField] || '']));
 // Image-only values that a dashboard key can replace (Cloudflare images, Pollinations).
-const ORIGINAL_MEDIA = {cloudflareApiToken: env.cloudflareApiToken || '', cloudflareAccountId: env.cloudflareAccountId || '', pollinationsKey: env.pollinationsKey || '', deepgramKey: env.deepgramKey || ''};
+const ORIGINAL_MEDIA = {cloudflareApiToken: env.cloudflareApiToken || '', cloudflareAccountId: env.cloudflareAccountId || '', pollinationsKey: env.pollinationsKey || '', deepgramKey: env.deepgramKey || '', pexelsKey: env.pexelsKey || '', pixabayKey: env.pixabayKey || ''};
 export function originalEnv(field) { return field in ORIGINAL_MEDIA ? ORIGINAL_MEDIA[field] : (ORIGINAL[field] || ''); }
 // Single-key services saved in Settings → API keys: Pollinations (images), Deepgram (narration check).
-export const MEDIA_KEY_FIELDS = {pollinations: 'pollinationsKey', deepgram: 'deepgramKey'};
+export const MEDIA_KEY_FIELDS = {pollinations: 'pollinationsKey', deepgram: 'deepgramKey', pexels: 'pexelsKey', pixabay: 'pixabayKey'};
 export function mediaKeyFrom(settings, id) {
   const saved = settings?.secrets?.mediaKeys?.[id];
   const key = decryptSecret(saved) || '';

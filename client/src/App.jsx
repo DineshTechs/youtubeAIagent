@@ -368,7 +368,7 @@ function uploadFormFrom(u={},{kids=false}={}){
     descriptionFooter:u.descriptionFooter||'',seoKeywords:(Array.isArray(u.seoKeywords)?u.seoKeywords:[]).join(', '),playlistId:u.playlistId||'',scheduleTime:u.scheduleTime||'',timezone:u.timezone||'Asia/Kolkata'};
 }
 function uploadPayload(u){return {...u,tags:splitList(u.tags),seoKeywords:splitList(u.seoKeywords),hashtags:String(u.hashtags||'').split(/[\s,]+/).map(h=>h.replace(/^#+/,'')).filter(Boolean),titleTemplate:u.titleTemplate.trim()||'{title}',playlistId:u.playlistId.trim(),descriptionFooter:u.descriptionFooter.trim()};}
-const DEFAULT_PROFILE_FORM={name:'',premise:'',niche:'',targetAge:'General audience',language:'English',visualStyle:'Cinematic, high-quality visuals',tone:'Engaging and informative',contentFormat:'Explainer',aspectRatio:'9:16',voiceStyle:'Natural, clear and engaging',durationSec:55,hookStyle:'Curiosity',topicSource:'queue-then-trending',trendRegion:'IN',callToAction:'',rules:'',avoidTopics:'',topicIdeas:'',subtitles:'default',subtitlePosition:'default',voices:{},upload:uploadFormFrom({}),autopilot:autopilotFormFrom({})};
+const DEFAULT_PROFILE_FORM={name:'',premise:'',niche:'',targetAge:'General audience',language:'English',visualStyle:'Cinematic, high-quality visuals',tone:'Engaging and informative',contentFormat:'Explainer',aspectRatio:'9:16',voiceStyle:'Natural, clear and engaging',durationSec:55,hookStyle:'Curiosity',videoStyle:'story',factSources:'pexels,pixabay',factAiFallback:true,factMinClip:4,factPortrait:true,topicSource:'queue-then-trending',trendRegion:'IN',callToAction:'',rules:'',avoidTopics:'',topicIdeas:'',subtitles:'default',subtitlePosition:'default',voices:{},upload:uploadFormFrom({}),autopilot:autopilotFormFrom({})};
 const KIDS_RE=/kids?|children|preschool|toddler/i;
 
 // One place that turns a saved series into the editable profile form
@@ -387,6 +387,8 @@ function formFromSeries(x){
     voiceStyle:cp.narration?.voiceStyle||'Natural, clear and engaging',
     durationSec:Number(cp.content?.durationSec)||55,
     hookStyle:cp.content?.hookStyle||'Curiosity',
+    videoStyle:cp.content?.videoStyle==='facts'?'facts':'story',
+    factSources:Array.isArray(cp.factVideo?.sources)&&cp.factVideo.sources.length?cp.factVideo.sources.join(','):'pexels,pixabay',factAiFallback:cp.factVideo?.aiFallback!==false,factMinClip:Number(cp.factVideo?.minClipSeconds)||4,factPortrait:cp.factVideo?.preferPortrait!==false,
     topicSource:['queue-then-trending','trending','queue'].includes(cp.content?.topicSource)?cp.content.topicSource:'queue-then-trending',trendRegion:/^[A-Z]{2}$/.test(cp.content?.trendRegion||'')?cp.content.trendRegion:'IN',
     callToAction:cp.content?.callToAction&&cp.content.callToAction!=='Natural and relevant to the channel'?cp.content.callToAction:'',
     rules:joinList(x.rules),avoidTopics:joinList(cp.editorial?.avoidTopics),topicIdeas:joinList(x.topicIdeas),
@@ -735,7 +737,8 @@ function App(){
    // Merge into the existing saved profile so research-derived fields are kept.
    const channelProfile={...existing,version:1,channelName:f.name||'YouTube Channel',niche:f.niche,language:f.language||'English',
      audience:{...(existing.audience||{}),description:f.targetAge||'General audience',knowledgeLevel:existing.audience?.knowledgeLevel||'general'},
-     content:{...(existing.content||{}),primaryFormat:f.contentFormat||'Explainer',tone:f.tone||'Engaging and informative',hookStyle:f.hookStyle||'Curiosity',durationSec:Number(f.durationSec)||55,storytellingApproach:existing.content?.storytellingApproach||'Clear and niche-appropriate',callToAction:f.callToAction.trim(),topicSource:f.topicSource,trendRegion:f.trendRegion},
+     content:{...(existing.content||{}),primaryFormat:f.contentFormat||'Explainer',tone:f.tone||'Engaging and informative',hookStyle:f.hookStyle||'Curiosity',durationSec:Number(f.durationSec)||55,storytellingApproach:existing.content?.storytellingApproach||'Clear and niche-appropriate',callToAction:f.callToAction.trim(),topicSource:f.topicSource,trendRegion:f.trendRegion,videoStyle:f.videoStyle==='facts'?'facts':'story'},
+     factVideo:{...(existing.factVideo||{}),sources:String(f.factSources||'pexels,pixabay').split(',').filter(Boolean),aiFallback:f.factAiFallback!==false,minClipSeconds:Number(f.factMinClip)||4,preferPortrait:f.factPortrait!==false},
      visual:{...(existing.visual||{}),style:f.visualStyle||'Cinematic, high-quality visuals',aspectRatio:f.aspectRatio||'9:16',avoidTextInImages:true,subtitleSafeArea:true,subtitles:f.subtitles,subtitlePosition:f.subtitlePosition},
      narration:{...(existing.narration||{}),voiceStyle:f.voiceStyle||'Natural, clear and engaging',language:f.language||'English',voices:f.voices||{},gender:f.narratorGender||''},
      editorial:{...(existing.editorial||{}),avoidTopics:splitLines(f.avoidTopics),safetyMode:kids?'kids-and-family':(existing.editorial?.safetyMode&&existing.editorial.safetyMode!=='kids-and-family'?existing.editorial.safetyMode:'standard'),factChecking:existing.editorial?.factChecking!==false},
@@ -1008,9 +1011,16 @@ function App(){
          <div className="formSection"><h4>Identity</h4><div className="formGrid">
            <Field label="Channel name"><input value={seriesForm.name} onChange={e=>setF('name',e.target.value)} placeholder="e.g. Motivation Shorts Hindi"/></Field>
            <Field label="Niche"><input value={seriesForm.niche} onChange={e=>setF('niche',e.target.value)} placeholder="e.g. Motivation, technology, finance…"/></Field>
+           <Field label="Video style" hint="Story: an AI-written story with AI pictures. Fact video: facts with real stock video clips (Pexels / Pixabay), like MoneyPrinterTurbo."><select value={seriesForm.videoStyle} onChange={e=>setF('videoStyle',e.target.value)}><option value="story">Story video (AI pictures)</option><option value="facts">Fact video (stock clips)</option></select></Field>
            <Field label="Premise" wide><textarea rows="2" value={seriesForm.premise} onChange={e=>setF('premise',e.target.value)} placeholder="What is this channel about, and what should every video deliver?"/></Field>
            <Field label="Target audience"><input value={seriesForm.targetAge} onChange={e=>setF('targetAge',e.target.value)} placeholder="e.g. Young adults 18–30"/></Field>
          </div></div>
+         {seriesForm.videoStyle==='facts'&&<div className="formSection"><h4>Fact video settings</h4><p className="muted small">Only for this profile. Each scene gets a real video clip found with a short English search phrase the script writer adds. Add your free Pexels and/or Pixabay key in Settings → API keys.</p><div className="formGrid">
+           <Field label="Clip sources (in order)" hint="Searched in this order; the next one is tried when nothing fits."><select value={seriesForm.factSources} onChange={e=>setF('factSources',e.target.value)}><option value="pexels,pixabay">Pexels, then Pixabay</option><option value="pixabay,pexels">Pixabay, then Pexels</option><option value="pexels">Pexels only</option><option value="pixabay">Pixabay only</option></select></Field>
+           <Field label="Shortest clip (seconds)" hint="Shorter clips are skipped; a clip shorter than its scene is looped."><input type="number" min="1" max="15" value={seriesForm.factMinClip} onChange={e=>setF('factMinClip',Number(e.target.value)||4)}/></Field>
+           <Toggle checked={seriesForm.factAiFallback} onChange={v=>setF('factAiFallback',v)} label="AI picture when no clip fits" hint="Off: the video fails instead (so you can change the scene)."/>
+           <Toggle checked={seriesForm.factPortrait} onChange={v=>setF('factPortrait',v)} label="Prefer vertical clips" hint="Landscape clips are cropped to fill the 9:16 frame."/>
+         </div></div>}
          <div className="formSection"><h4>Every video</h4><p className="muted small">These are used for every generated video — no per-video overrides.</p><div className="formGrid four">
            <Field label="Language" hint={seriesForm.language==='Hindi'?(ai?.media?.ttsHindi?.[ttsProvider]===false?`⚠ Your narration provider (${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider}) is English-only — choose a 🇮🇳 Hindi provider in Settings → Providers.`:`Narration: ${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider} (speaks Hindi)`):''}><select value={seriesForm.language} onChange={e=>setF('language',e.target.value)}><option value="English">English</option><option value="Hindi">Hindi (हिन्दी)</option></select></Field>
            <Field label="Format"><select value={seriesForm.contentFormat} onChange={e=>setF('contentFormat',e.target.value)}>{[...new Set([seriesForm.contentFormat,...FORMAT_OPTIONS])].filter(Boolean).map(x=><option key={x}>{x}</option>)}</select></Field>

@@ -14,8 +14,8 @@ export const TTS_KEYS = {
   elevenlabs: {name: 'ElevenLabs', secret: 'elevenlabsKey', env: 'ELEVENLABS_API_KEY', keyUrl: 'https://elevenlabs.io/app/settings/api-keys'},
   aiawaaz: {name: 'AI Awaaz (MCP)', secret: 'aiawaazKey', env: 'AIAWAAZ_API_KEY', keyUrl: 'https://app.aiawaaz.io', extra: {name: 'url', label: 'MCP server URL', secretField: 'aiawaazUrl', env: 'AIAWAAZ_MCP_URL', placeholder: 'https://app.aiawaaz.io/api/mcp'}}
 };
-export const KEY_IDS = [...Object.keys(TEXT_CATALOG), 'pollinations', 'deepgram', ...Object.keys(TTS_KEYS)];
-export const keyKind = id => (TEXT_CATALOG[id] ? 'text' : TTS_KEYS[id] ? 'tts' : ['pollinations', 'deepgram'].includes(id) ? 'media' : null);
+export const KEY_IDS = [...Object.keys(TEXT_CATALOG), 'pollinations', 'deepgram', 'pexels', 'pixabay', ...Object.keys(TTS_KEYS)];
+export const keyKind = id => (TEXT_CATALOG[id] ? 'text' : TTS_KEYS[id] ? 'tts' : ['pollinations', 'deepgram', 'pexels', 'pixabay'].includes(id) ? 'media' : null);
 
 const sourceOf = ({saved, fromEnv}) => (saved ? 'dashboard' : fromEnv ? 'server' : 'none');
 
@@ -40,6 +40,13 @@ export function keyList(settings) {
   list.push({id: 'deepgram', kind: 'media', name: 'Deepgram', usedFor: ['Narration check'], keyUrl: 'https://console.deepgram.com', free: false,
     fields: [{name: 'key', label: 'API key', secret: true}], hasKey: Boolean(dk.key), source: sourceOf(dk), hint: hint(dk.key), unreadable: dk.stored && !dk.saved && !dk.key, unreadableOverridden: dk.stored && !dk.saved && Boolean(dk.key), configured: Boolean(dk.key),
     note: 'Speech-to-text for the narration check (new accounts get free credit).'});
+  // Stock video clips for fact videos (28 Dec 2026).
+  for (const [id, name, url] of [['pexels', 'Pexels', 'https://www.pexels.com/api/'], ['pixabay', 'Pixabay', 'https://pixabay.com/api/docs/']]) {
+    const k = mediaKeyFrom(settings, id);
+    list.push({id, kind: 'media', name, usedFor: ['Stock video clips'], keyUrl: url, free: true,
+      fields: [{name: 'key', label: 'API key', secret: true}], hasKey: Boolean(k.key), source: sourceOf(k), hint: hint(k.key), unreadable: k.stored && !k.saved && !k.key, unreadableOverridden: k.stored && !k.saved && Boolean(k.key), configured: Boolean(k.key),
+      note: 'Free. Real video clips for profiles with the "Fact video (stock clips)" style.'});
+  }
   const s = settings?.secrets || {};
   for (const [id, t] of Object.entries(TTS_KEYS)) {
     const savedKey = decryptSecret(s[t.secret]) || '';

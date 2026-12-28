@@ -24,6 +24,9 @@ import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
 import {reviseScript,revisionRecheck,MAX_FIX_ROUNDS,polishScript} from '../utils/scriptRevision.js';
 import {makeStoryPlan} from '../utils/storyPlan.js';
+import {isFactProfile} from '../utils/storyCraft.js';
+import {factSettingsOf} from '../utils/stockClips.js';
+import {stockClipForScene} from '../services/media/stockVideo.js';
 import {planApprovalOn,askPlanApproval} from '../services/story/planApproval.js';
 import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
@@ -211,7 +214,7 @@ async function runJob(job){
       {
         const logLine=async(message,level='info')=>GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level,message}}});
         const planTopic=chosen.idea?.angle?`${generationTopic}. Angle: ${chosen.idea.angle}`:generationTopic;
-        for(let round=1;round<=3;round++){
+        for(let round=1;round<=3&&!isFactProfile(channelProfile);round++){
           let planned;
           try{
             planned=await traceStage(jobId,'STORY_PLAN',{topic:planTopic,round},()=>makeStoryPlan({writer:aiProvider,reviewer:()=>qaAI(),topic:planTopic,profile:channelProfile,language:scriptLanguage,maxSeconds:scriptSeconds,recentStories,log:(m,l)=>logLine(m,l)}),{provider:job.payload?.aiProvider||'active'});
@@ -370,7 +373,12 @@ async function runJob(job){
     const sceneFiles=[];
     const assetDetails=[];
     let visualDirectorPlan=null;
-    if(aiMedia.visualDirector?.enabled !== false && !useMockImages){
+    // Fact videos use stock clips found by each scene's search phrase: no picture plan needed (28 Dec 2026).
+    const factStyle=isFactProfile(channelProfile);
+    const factSettings=factSettingsOf(channelProfile);
+    const sceneClips=[];
+    const usedClips=new Set((video.mediaAssetDetails||[]).map(a=>a?.clip?.id).filter(Boolean));
+    if(aiMedia.visualDirector?.enabled !== false && !useMockImages && !factStyle){
       const visualDirectorProvider=await getActiveProvider();
       try {
         visualDirectorPlan=await traceStage(jobId,'VISUAL_DIRECTOR',{sceneCount:story.scenes.length,language:series.language||'English',inputScenes:story.scenes.map(s=>({sceneNumber:s.sceneNumber,narration:s.narration,visualPrompt:s.visualPrompt}))},()=>runVisualDirectorPlan(story,series,channelProfile,visualDirectorProvider,aiMedia),{enabled:true,provider:aiMedia.activeProvider||'active'});
@@ -494,6 +502,31 @@ async function runJob(job){
       let sceneMatchOk=true;
       if(sceneRefs.length&&selectedImageProvider==='cloudflare')await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: keeping ${sceneRefs.map(r=>`${r.name} (from scene ${r.sceneNumber})`).join(', ')} looking the same with reference pictures.`}}});
       const savedAsset=video.mediaAssetDetails?.find(x=>Number(x.sceneNumber)===Number(sceneNumber));
+      // Fact video: a real stock clip for this scene (Pexels / Pixabay), its still frame is the scene's picture.
+      if(factStyle&&!useMockImages){
+        const pad=String(i+1).padStart(2,'0');
+        const forceStock=Boolean(job.payload?.forceRegenerateAllScenes)||Number(job.payload?.forceRegenerateSceneNumber||0)===Number(sceneNumber);
+        const tag=forceStock?`-${String(jobId).slice(-6)}-${Date.now()}`:'';
+        const query=scene.stockQuery||scene.visualPrompt||story.topic||'';
+        let got=null;
+        if(!forceStock&&savedAsset?.clipPath&&savedAsset?.path){try{if((await fs.stat(savedAsset.clipPath)).size>10000&&(await fs.stat(savedAsset.path)).size>1000)got={clipFile:savedAsset.clipPath,stillFile:savedAsset.path,clip:savedAsset.clip||null,query:savedAsset.stockQuery||query,reused:true};}catch{}}
+        if(!got){
+          try{got=await traceStage(jobId,`SCENE_${sceneNumber}_STOCK_CLIP`,{sceneNumber,query,sources:factSettings.sources},()=>stockClipForScene({query,clipFile:path.join(scenesDir,`scene-${pad}-clip${tag}.mp4`),stillFile:path.join(scenesDir,`scene-${pad}${tag}.jpg`),used:usedClips,settings:factSettings}));}
+          catch(e){
+            await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: ${e.message}.${factSettings.aiFallback?' Making an AI picture for this scene instead.':''}`}}});
+            if(!factSettings.aiFallback)throw new Error(`Scene ${sceneNumber}: no stock clip found for "${query}". Change the scene's search words or switch on "AI picture when no clip fits".`);
+          }
+        }
+        if(got){
+          if(got.clip?.id)usedClips.add(got.clip.id);
+          const st=await fs.stat(got.stillFile).catch(()=>null);
+          assetDetails.push({sceneNumber,path:got.stillFile,clipPath:got.clipFile,stockQuery:got.query,clip:got.clip?{id:got.clip.id,source:got.clip.source,page:got.clip.page,width:got.clip.width,height:got.clip.height,duration:got.clip.duration}:null,mode:expectedMode,sizeBytes:st?.size||0,valid:true,generatedAt:got.reused?(savedAsset?.generatedAt||null):new Date(),reused:Boolean(got.reused),prompt:query});
+          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: ${got.reused?'reusing the saved stock clip':`stock clip from ${got.clip?.source==='pixabay'?'Pixabay':'Pexels'} for "${got.query}"`}.`}}});
+          sceneClips[i]=got.clipFile;
+          sceneFiles.push(got.stillFile);
+          continue;
+        }
+      }
       // Fingerprint of the exact prompt; an image is only reused for the prompt it was made from.
       const promptKey=createHash('sha1').update(sceneImagePrompt).digest('hex').slice(0,16);
       const staleImage=!job.payload?.renderOnly&&Boolean(savedAsset?.promptKey)&&savedAsset.promptKey!==promptKey;
@@ -745,7 +778,7 @@ async function runJob(job){
     // keeps one picture (the video never fails because of a second shot).
     const engMedia=engagementSettings(aiMedia.video?.engagement);
     const extraShots=sceneFiles.map(()=>null);
-    if(engMedia.twoShots){
+    if(engMedia.twoShots&&!factStyle){
       const strictTextQa=String(process.env.IMAGE_TEXT_QA_STRICT||'true').toLowerCase()!=='false';
       const maxOcrRetries=Math.max(0,Math.min(3,Number(aiMedia.quality?.ocrMaxRetries??2)));
       const imgOpts={width:VIDEO_WIDTH,height:VIDEO_HEIGHT,aspectRatio:channelProfile?.visual?.aspectRatio||mediaSettings.imageAspectRatio||'9:16',imageSize:mediaSettings.imageSize};
@@ -907,7 +940,7 @@ async function runJob(job){
       if(ass){overlaysFile=path.join(base,'overlays.ass');await fs.writeFile(overlaysFile,ass,'utf8');}
     }catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Engagement text overlay skipped: ${e.message}`}}});}
     let lastProgress=-1;
-    const rendered=await traceStage(jobId,'FFMPEG_RENDER',{videoId:video._id,sceneCount:sceneFiles.length,audioFile:audio,sceneAudioFiles,sceneDurations,subtitlesFile:srt,outDir:base},()=>renderVideo({videoId:video._id,sceneFiles,sceneAudioFiles,sceneDurations,audioFile:audio,subtitlesFile:srt,outDir:base,width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fps:VIDEO_FPS,imageFit:IMAGE_FIT,subtitlesEnabled:profileSubtitles.enabled,subtitleFontSize:aiMedia.video?.subtitleFontSize||38,subtitleMarginV:aiMedia.video?.subtitleMarginV||85,subtitleFontName:aiMedia.video?.subtitleFontName||'Nirmala UI',subtitlePosition:profileSubtitles.position,subtitleOffsetPct:aiMedia.video?.subtitleOffsetPct??7,engagement:eng,overlaysFile,extraShots,captionsAssFile,musicFile,sfxDir:path.resolve('storage','sfx'),shouldCancel:async()=>{const state=await GenerationJob.findById(jobId).select('status cancelRequested').lean();return !state||state.status==='CANCELLED'||Boolean(state.cancelRequested);},onProgress:p=>{
+    const rendered=await traceStage(jobId,'FFMPEG_RENDER',{videoId:video._id,sceneCount:sceneFiles.length,audioFile:audio,sceneAudioFiles,sceneDurations,subtitlesFile:srt,outDir:base},()=>renderVideo({videoId:video._id,sceneFiles,sceneClips,sceneAudioFiles,sceneDurations,audioFile:audio,subtitlesFile:srt,outDir:base,width:VIDEO_WIDTH,height:VIDEO_HEIGHT,fps:VIDEO_FPS,imageFit:IMAGE_FIT,subtitlesEnabled:profileSubtitles.enabled,subtitleFontSize:aiMedia.video?.subtitleFontSize||38,subtitleMarginV:aiMedia.video?.subtitleMarginV||85,subtitleFontName:aiMedia.video?.subtitleFontName||'Nirmala UI',subtitlePosition:profileSubtitles.position,subtitleOffsetPct:aiMedia.video?.subtitleOffsetPct??7,engagement:eng,overlaysFile,extraShots,captionsAssFile,musicFile,sfxDir:path.resolve('storage','sfx'),shouldCancel:async()=>{const state=await GenerationJob.findById(jobId).select('status cancelRequested').lean();return !state||state.status==='CANCELLED'||Boolean(state.cancelRequested);},onProgress:p=>{
       const progress=65+Math.round(p*.25);
       if(progress===lastProgress)return;
       lastProgress=progress;

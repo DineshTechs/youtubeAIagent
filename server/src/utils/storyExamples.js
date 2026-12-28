@@ -39,7 +39,7 @@ export const HINDI_STORY_EXAMPLES = [
 export function exampleDirective(profile = {}) {
   const lang = String(profile.language || '').toLowerCase();
   if (!/hindi|हिन्दी|हिंदी/.test(lang)) return '';
-  if (profile.useStoryExamples === false) return '';
+  if (profile.useStoryExamples === false || profile?.content?.videoStyle === 'facts') return '';
   const blocks = HINDI_STORY_EXAMPLES.map((e, i) => `EXAMPLE ${i + 1}:\n${e.scenes.map((s, n) => `${n + 1}. ${s}`).join('\n')}`).join('\n\n');
   return `STYLE EXAMPLES — two scripts in the tone this channel wants: everyday spoken Hindi, every scene a full spoken sentence, a hook that makes you curious, a mistake that causes what happens, the human reason, a consequence, one plain lesson and one practical action. Copy the TONE and SHAPE only; never reuse their stories, names, situations or lines.\n${blocks}`;
 }

@@ -12,7 +12,8 @@ export function sceneCountFor(maxSeconds = 60) {
   return {min: Math.max(4, Math.min(max - 1, ideal - 1)), max};
 }
 
-export function sceneRule(maxSeconds = 60, {planned = false} = {}) {
+export function sceneRule(maxSeconds = 60, {planned = false, facts = false} = {}) {
+  if (facts) return factRule(maxSeconds);
   const {min, max} = sceneCountFor(maxSeconds);
   // With an approved story plan (28 Dec 2026) the plan carries the story shape: fewer rules for the writer.
   if (planned) return `one scene per beat of the approved story plan, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene); ${NARRATION_RULE}; ${STORY_MUSTS}`;
@@ -72,16 +73,45 @@ export const QA_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and de
 const VERDICT = v => { const s = String(v || '').toLowerCase(); return /fail|no\b|false/.test(s) ? 'fail' : /weak|partial|minor/.test(s) ? 'weak' : 'ok'; };
 // pass/score from the per-point verdicts: the AI cannot pass a script it marked as failing.
 // Answers without "checks" (an older or different AI) are left as they are.
-export function applyQaChecks(qa) {
+export function applyQaChecks(qa, {points = QA_POINTS, failPoints = QA_FAIL_POINTS} = {}) {
   if (!qa || typeof qa !== 'object' || !qa.checks || typeof qa.checks !== 'object') return qa;
   const checks = {};
-  for (const k of QA_POINTS) checks[k] = VERDICT(qa.checks[k] ?? qa.checks[k.toUpperCase()] ?? qa.checks[`(${k})`]);
-  const failed = QA_FAIL_POINTS.filter(k => checks[k] === 'fail');
-  const fails = QA_POINTS.filter(k => checks[k] === 'fail').length, weak = QA_POINTS.filter(k => checks[k] === 'weak').length;
+  for (const k of points) checks[k] = VERDICT(qa.checks[k] ?? qa.checks[k.toUpperCase()] ?? qa.checks[`(${k})`]);
+  const failed = failPoints.filter(k => checks[k] === 'fail');
+  const fails = points.filter(k => checks[k] === 'fail').length, weak = points.filter(k => checks[k] === 'weak').length;
   const notes = (Array.isArray(qa.notes) ? qa.notes : []).map(n => String(n || '').trim()).filter(Boolean);
   if (failed.length && !notes.length) notes.push(`failed point(s) ${failed.map(k => `(${k})`).join(', ')}`);
   const pass = qa.pass !== false && failed.length === 0;
   const fromChecks = Math.max(0, 100 - fails * 15 - weak * 5);
   const score = Math.min(Number.isFinite(Number(qa.score)) && Number(qa.score) > 0 ? Number(qa.score) : fromChecks, fromChecks, pass ? 100 : 69);
   return {...qa, checks, pass, score, notes};
+}
+
+// ---- Fact videos (28 Dec 2026): their own script rules and their own check ----
+export const isFactProfile = profile => String(profile?.content?.videoStyle || '') === 'facts';
+export const FACT_NARRATION_RULE = 'Narrate like a friendly teacher talking to one curious viewer: every scene is one or two complete spoken sentences in everyday words (in Hindi: बोलचाल की भाषा), joined naturally, never notes or a list; use a number only when it makes the fact amazing, rounded and easy to follow by ear';
+export function factRule(maxSeconds = 60) {
+  const {min, max} = sceneCountFor(maxSeconds);
+  return `${min}-${max} scenes, each with about 7-10 seconds of narration (roughly 18-25 spoken words; never more than 30 words in one scene); tell it in this order: (1) the hook, a surprising question or fact that makes the viewer want to know more; (2) 4-6 amazing facts on the topic, one per scene (a big fact may take two scenes): say the fact, then WHY or HOW it happens in simple words, with an everyday comparison the viewer can picture; (3) save the most surprising fact for last; (4) end with one line inviting the viewer to comment which fact surprised them most. Use ONLY true, well-established facts that scientists agree on; never invent numbers, dates, names or studies, and if something is uncertain, say "scientists believe". ${FACT_NARRATION_RULE}. Never say the same line or idea twice in a row. Each scene ALSO has "stockQuery": 2-4 plain English words describing real stock video footage that shows that scene (for example "octopus underwater", "lightning storm night", "honeybee on flower"), never text, logos, brand or people's names`;
+}
+export const FACT_POINTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+export const FACT_FAIL_POINTS = ['a', 'c', 'd', 'e'];
+export function factChecklist() {
+  return 'CHECK THIS FACT VIDEO SCRIPT on these points: '
+    + '(a) every fact is TRUE and widely accepted by scientists; no invented numbers, dates, names or studies; anything uncertain is said as "scientists believe" (a false or doubtful fact fails); '
+    + '(b) the hook makes the viewer curious; '
+    + '(c) each fact is explained simply, why or how it happens, with an everyday comparison, in connected spoken sentences, not a list of notes; '
+    + '(d) nothing is said twice in a row and nothing is padding; '
+    + '(e) no grammar or wrong-word mistakes in the narration language (quote them); '
+    + '(f) the most surprising fact comes last and the ending invites a comment; '
+    + '(g) every scene has a "stockQuery" of 2-4 plain English words that real stock footage could show. '
+    + 'Set "pass" to false if (a), (c), (d) or (e) fails. (b), (f) and (g) alone only get notes. Score honestly: 100 only with no notes, about 5 points off per note. ';
+}
+export const FACT_QA_JSON = '{"checks":{"a":"ok","b":"ok","c":"ok","d":"ok","e":"ok","f":"ok","g":"ok"},"pass":true,"score":0,"notes":["scene N: the problem → a better wording"]}';
+export const FACT_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and decide each point (a)-(g) one by one; in "checks" write "ok", "weak" or "fail" for every point. Only then set "pass" and "score". Every "weak" or "fail" needs a note naming the scene, the exact problem and a better wording. ';
+// The check that fits the profile's video style.
+export function qaPack(profile) {
+  return isFactProfile(profile)
+    ? {checklist: factChecklist(), answerRule: FACT_ANSWER_RULE, json: FACT_QA_JSON, points: FACT_POINTS, failPoints: FACT_FAIL_POINTS}
+    : {checklist: storyChecklist(), answerRule: QA_ANSWER_RULE, json: QA_JSON, points: QA_POINTS, failPoints: QA_FAIL_POINTS};
 }

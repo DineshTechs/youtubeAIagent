@@ -21,7 +21,7 @@ export async function refillTopicsIfLow(seriesId, {provider, force = false} = {}
     if (!series || series.archived) return {skipped: 'no profile'};
     const profile = buildChannelProfile(series);
     const source = profile.content?.topicSource || 'queue-then-trending';
-    if (!force && !needsRefill(series, {source})) return {skipped: 'enough topics'};
+    if (!force && !needsRefill(series, {source, facts: profile?.content?.videoStyle === 'facts'})) return {skipped: 'enough topics'};
     const last = series.topicRefill;
     if (!force && last?.error && Date.now() - new Date(last.at).getTime() < RETRY_AFTER_MS) return {skipped: 'waiting after a failed refill'};
     const left = remainingTopics(series);
@@ -37,7 +37,7 @@ export async function refillTopicsIfLow(seriesId, {provider, force = false} = {}
     let topics = [];
     try {
       const ai = provider || await getActiveProvider();
-      const answer = await ai.generateJson(refillInstruction({language, count: REFILL_COUNT + 5}), input, 'topic queue refill');
+      const answer = await ai.generateJson(refillInstruction({language, count: REFILL_COUNT + 5, facts: profile?.content?.videoStyle === 'facts'}), input, 'topic queue refill');
       topics = cleanNewTopics(answer, {avoid, language, max: REFILL_COUNT});
       if (topics.length < REFILL_WHEN_LEFT) throw new Error(`only ${topics.length} usable new topics came back`);
     } catch (e) {

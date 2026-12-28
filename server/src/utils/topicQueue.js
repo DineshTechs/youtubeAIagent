@@ -14,10 +14,10 @@ export function remainingTopics(series = {}) {
   const cursor = Number(series.topicCursor || 0);
   return cursor >= queue.length ? [] : queue.slice(cursor);
 }
-export function needsRefill(series = {}, {source} = {}) {
+export function needsRefill(series = {}, {source, facts = false} = {}) {
   if (source === 'trending') return false;
-  // A profile that never used a queue is not given one.
-  if (!(series.topicIdeas || []).filter(Boolean).length && !(series.topicHistory || []).length) return false;
+  // A profile that never used a queue is not given one (a fact-video profile gets its first one, 28 Dec 2026).
+  if (!facts && !(series.topicIdeas || []).filter(Boolean).length && !(series.topicHistory || []).length) return false;
   return remainingTopics(series).length < REFILL_WHEN_LEFT;
 }
 
@@ -46,7 +46,15 @@ export function cleanNewTopics(answer, {avoid = [], language = 'Hindi', max = RE
   return out;
 }
 
-export function refillInstruction({language = 'Hindi', count = REFILL_COUNT} = {}) {
+export function refillInstruction({language = 'Hindi', count = REFILL_COUNT, facts = false} = {}) {
+  // Fact videos (28 Dec 2026): one fact topic per line, not story-shaped.
+  if (facts) return [
+    `You plan topics for a YouTube Shorts fact channel. Write ${count} NEW topics in ${language}.`,
+    'Each topic is ONE line: a specific, surprising subject that has 4-6 true, well-established amazing facts (for example a creature, a natural wonder, the human body, space, inventions), said as a curious question or a short title.',
+    'Every topic must fit the channel niche, premise and rules in INPUT and be different from every topic in "avoid"; cover a wide range of subjects.',
+    'If "didWell" is given, write more topics like the ones that did well; avoid the kind in "didPoorly".',
+    'Return ONLY JSON: {"topics": ["...", "..."]}.'
+  ].join('\n');
   return [
     `You plan topics for a YouTube Shorts channel. Write ${count} NEW story topics in ${language}.`,
     'Each topic is ONE line in the same shape as the examples: the harsh truth or lesson, then " — ", then who and what happens (a concrete everyday situation with a person, a moment and a turning point). Example shape: "मुसीबत में ही पता चलता है कौन अपना है — अस्पताल में भर्ती पिता के पास कौन आया और कौन नहीं".',

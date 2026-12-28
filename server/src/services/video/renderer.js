@@ -81,6 +81,13 @@ async function renderSceneClip(sceneFile,clipFile,duration,{width=1080,height=19
     throw new Error(`SVG scene asset is not supported by the bundled FFmpeg: ${sceneFile}. Regenerate the scene as a raster image.`);
   }
 
+  // A stock video clip (fact videos, 28 Dec 2026): looped if shorter than the scene, cropped to fill.
+  if(/\.(mp4|mov|m4v|webm)$/i.test(sceneFile)){
+    await run(ffmpegPath,['-y','-hide_banner','-loglevel','error','-stream_loop','-1','-i',sceneFile,'-t',String(duration),
+      '-vf',`scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=${fps},format=yuv420p`,
+      '-an','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-movflags','+faststart',clipFile],{shouldCancel});
+    return;
+  }
   try {
     await run(ffmpegPath,[
     '-y',
@@ -145,7 +152,7 @@ export function buildSubtitleStyle({width=1080,height=1920,fontSizePx=38,fontNam
   };
 }
 
-export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurations,audioFile,subtitlesFile,outDir,onProgress,width=1080,height=1920,fps=30,imageFit='cover',shouldCancel=null,subtitlesEnabled=true,subtitleFontSize=38,subtitleFontName='Nirmala UI',subtitlePosition='bottom',subtitleOffsetPct=7,engagement={},overlaysFile=null,extraShots=[],captionsAssFile=null,musicFile=null,sfxDir=null}){
+export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurations,audioFile,subtitlesFile,outDir,onProgress,width=1080,height=1920,fps=30,imageFit='cover',shouldCancel=null,subtitlesEnabled=true,subtitleFontSize=38,subtitleFontName='Nirmala UI',subtitlePosition='bottom',subtitleOffsetPct=7,engagement={},overlaysFile=null,extraShots=[],captionsAssFile=null,musicFile=null,sfxDir=null,sceneClips=[]}){
   if(!Array.isArray(sceneFiles)||sceneFiles.length===0) throw new Error('No scene assets are available for video rendering.');
   if(!Array.isArray(sceneAudioFiles)||sceneAudioFiles.length!==sceneFiles.length) throw new Error(`Scene narration audio set is incomplete (${sceneAudioFiles?.length||0}/${sceneFiles.length}).`);
   if(!existsSync(ffmpegPath)&&ffmpegPath!=='ffmpeg') throw new Error(`FFmpeg executable was not found at: ${ffmpegPath}`);
@@ -169,8 +176,9 @@ export async function renderVideo({videoId,sceneFiles,sceneAudioFiles,sceneDurat
     // Two shots per scene: the first ~55% shows the main picture, the rest the second
     // picture (a different camera angle), so the picture changes every 2-3 seconds.
     const second=extraShots?.[i];
-    const split=second&&isUsableFile(second)&&durations[i]>=SPLIT_MIN_SECONDS;
-    const parts=split?[[sceneFile,Number((durations[i]*0.55).toFixed(3))],[second,Number((durations[i]-Number((durations[i]*0.55).toFixed(3))).toFixed(3))]]:[[sceneFile,durations[i]]];
+    const clip=sceneClips?.[i]&&isUsableFile(sceneClips[i])?sceneClips[i]:null; // stock video clip (fact videos)
+    const split=!clip&&second&&isUsableFile(second)&&durations[i]>=SPLIT_MIN_SECONDS;
+    const parts=clip?[[clip,durations[i]]]:split?[[sceneFile,Number((durations[i]*0.55).toFixed(3))],[second,Number((durations[i]-Number((durations[i]*0.55).toFixed(3))).toFixed(3))]]:[[sceneFile,durations[i]]];
     for(let k=0;k<parts.length;k++){
       const file=k===0?clipFile:clipFile.replace(/\.mp4$/,`-b.mp4`);
       if(k>0)await fs.rm(file,{force:true}).catch(()=>{});
