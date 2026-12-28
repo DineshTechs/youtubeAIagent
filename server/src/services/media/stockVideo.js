@@ -21,7 +21,7 @@ function runFfmpeg(args) {
   });
 }
 
-async function search(source, query, opts, fetchImpl = fetch) {
+export async function searchStock(source, query, opts, fetchImpl = fetch) {
   if (source === 'pexels') {
     if (!env.pexelsKey) return {skipped: 'no Pexels key'};
     const r = await fetchImpl(`https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=20${opts.preferPortrait ? '&orientation=portrait' : ''}`, {headers: {Authorization: env.pexelsKey}});
@@ -54,7 +54,7 @@ export async function stockClipForScene({query, clipFile, stillFile, used = new 
   for (const q of queryLadder(query)) {
     for (const source of settings.sources) {
       let res;
-      try { res = await search(source, q, {minSeconds: settings.minClipSeconds, preferPortrait: settings.preferPortrait}, fetchImpl); }
+      try { res = await searchStock(source, q, {minSeconds: settings.minClipSeconds, preferPortrait: settings.preferPortrait}, fetchImpl); }
       catch (e) { tried.push(`${source} "${q}": ${e.message}`); continue; }
       if (res.skipped) { tried.push(`${source}: ${res.skipped}`); continue; }
       const clip = pickClip(res.candidates, used);

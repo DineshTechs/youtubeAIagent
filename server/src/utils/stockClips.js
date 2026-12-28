@@ -53,7 +53,7 @@ export function pexelsCandidates(answer, {minSeconds = 4, preferPortrait = true}
     if (Number(v.duration) < minSeconds) continue;
     const files = (v.video_files || []).filter(f => /mp4/i.test(f.file_type || 'video/mp4') && f.link && f.width && f.height);
     const best = files.sort((a, b) => fitCost(a, {preferPortrait}) - fitCost(b, {preferPortrait}))[0];
-    if (best) out.push({id: `pexels:${v.id}`, source: 'pexels', url: best.link, width: best.width, height: best.height, duration: Number(v.duration), page: v.url || ''});
+    if (best) out.push({id: `pexels:${v.id}`, source: 'pexels', url: best.link, width: best.width, height: best.height, duration: Number(v.duration), page: v.url || '', thumb: v.image || ''});
   }
   return out.sort((a, b) => fitCost(a, {preferPortrait}) - fitCost(b, {preferPortrait}));
 }
@@ -64,7 +64,7 @@ export function pixabayCandidates(answer, {minSeconds = 4, preferPortrait = true
     if (Number(h.duration) < minSeconds) continue;
     const files = Object.values(h.videos || {}).filter(f => f?.url && f.width && f.height);
     const best = files.sort((a, b) => fitCost(a, {preferPortrait}) - fitCost(b, {preferPortrait}))[0];
-    if (best) out.push({id: `pixabay:${h.id}`, source: 'pixabay', url: best.url, width: best.width, height: best.height, duration: Number(h.duration), page: h.pageURL || ''});
+    if (best) out.push({id: `pixabay:${h.id}`, source: 'pixabay', url: best.url, width: best.width, height: best.height, duration: Number(h.duration), page: h.pageURL || '', thumb: h.videos?.tiny?.thumbnail || h.videos?.small?.thumbnail || h.videos?.medium?.thumbnail || ''});
   }
   return out.sort((a, b) => fitCost(a, {preferPortrait}) - fitCost(b, {preferPortrait}));
 }

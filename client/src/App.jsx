@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {redactDeep,redactText,safeFileStem} from './redact.js';
 import AiTest from './AiTest.jsx';
+import FactVideos from './FactVideos.jsx';
 import AiUsageCard, {VideoAiUsage} from './AiUsageCard.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
@@ -327,6 +328,7 @@ const NAV=[
   ['videos','Videos','Review, approve and manage videos'],
   ['profiles','Channel Profiles','Who each channel is for and how it sounds'],
   ['test','Test AI','Try the script, picture and voice AIs'],
+  ['facts','Fact Videos','Stock-clip fact videos (MoneyPrinterTurbo approach)'],
   ['analytics','Analytics','Production overview'],
   ['settings','Settings','Providers, output, quality and storage']
 ];
@@ -335,6 +337,7 @@ const NAV_ICONS={
   videos:'M4 6h11v12H4zM15 10l5-3v10l-5-3',
   profiles:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
   test:'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9',
+  facts:'M4 5h16v12H4zM10 9l5 3-5 3zM8 21h8',
   analytics:'M5 19V11M12 19V5M19 19v-6',
   settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.4-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L5.8 7.3 4 7l-1 3 2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z'
 };
@@ -1015,12 +1018,7 @@ function App(){
            <Field label="Premise" wide><textarea rows="2" value={seriesForm.premise} onChange={e=>setF('premise',e.target.value)} placeholder="What is this channel about, and what should every video deliver?"/></Field>
            <Field label="Target audience"><input value={seriesForm.targetAge} onChange={e=>setF('targetAge',e.target.value)} placeholder="e.g. Young adults 18–30"/></Field>
          </div></div>
-         {seriesForm.videoStyle==='facts'&&<div className="formSection"><h4>Fact video settings</h4><p className="muted small">Only for this profile. Each scene gets a real video clip found with a short English search phrase the script writer adds. Add your free Pexels and/or Pixabay key in Settings → API keys.</p><div className="formGrid">
-           <Field label="Clip sources (in order)" hint="Searched in this order; the next one is tried when nothing fits."><select value={seriesForm.factSources} onChange={e=>setF('factSources',e.target.value)}><option value="pexels,pixabay">Pexels, then Pixabay</option><option value="pixabay,pexels">Pixabay, then Pexels</option><option value="pexels">Pexels only</option><option value="pixabay">Pixabay only</option></select></Field>
-           <Field label="Shortest clip (seconds)" hint="Shorter clips are skipped; a clip shorter than its scene is looped."><input type="number" min="1" max="15" value={seriesForm.factMinClip} onChange={e=>setF('factMinClip',Number(e.target.value)||4)}/></Field>
-           <Toggle checked={seriesForm.factAiFallback} onChange={v=>setF('factAiFallback',v)} label="AI picture when no clip fits" hint="Off: the video fails instead (so you can change the scene)."/>
-           <Toggle checked={seriesForm.factPortrait} onChange={v=>setF('factPortrait',v)} label="Prefer vertical clips" hint="Landscape clips are cropped to fill the 9:16 frame."/>
-         </div></div>}
+         {seriesForm.videoStyle==='facts'&&<div className="formSection"><h4>Fact video settings</h4><p className="muted small">Clip sources, AI-picture fallback and everything else about fact videos are in the <button className="linkish" onClick={()=>setTab('facts')}>Fact Videos</button> tab.</p></div>}
          <div className="formSection"><h4>Every video</h4><p className="muted small">These are used for every generated video — no per-video overrides.</p><div className="formGrid four">
            <Field label="Language" hint={seriesForm.language==='Hindi'?(ai?.media?.ttsHindi?.[ttsProvider]===false?`⚠ Your narration provider (${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider}) is English-only — choose a 🇮🇳 Hindi provider in Settings → Providers.`:`Narration: ${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider} (speaks Hindi)`):''}><select value={seriesForm.language} onChange={e=>setF('language',e.target.value)}><option value="English">English</option><option value="Hindi">Hindi (हिन्दी)</option></select></Field>
            <Field label="Format"><select value={seriesForm.contentFormat} onChange={e=>setF('contentFormat',e.target.value)}>{[...new Set([seriesForm.contentFormat,...FORMAT_OPTIONS])].filter(Boolean).map(x=><option key={x}>{x}</option>)}</select></Field>
@@ -1186,6 +1184,7 @@ function App(){
    </div>}
 
    {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
+   {tab==='facts'&&<FactVideos api={async(path,opts,r)=>{const j=await apiJson(path,opts,r);if(opts?.method==='PUT')await loadSeries();return j;}} storageBase={STORAGE} onOpenKeys={()=>{setTab('settings');setSettingsTab('providers')}} onOpenProfile={id=>id?editProfile(id):newProfile()} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='analytics'&&<div className="stack">
      <ChannelStats apiJson={apiJson} seriesList={seriesList}/>
      <AiUsageCard api={apiJson}/>
