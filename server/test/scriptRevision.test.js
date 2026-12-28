@@ -59,3 +59,47 @@ test('reviseScript asks the AI once; an unusable or failed answer keeps the old 
   assert.match(broke.why, /could not fix it \(429 busy\)/);
   assert.equal((await reviseScript({provider: {}, story: STORY, problems: PROBLEMS})).revised, false);
 });
+
+import {polishScript, POLISH_LABEL, revisionInstruction as ri2} from '../src/utils/scriptRevision.js';
+import {storyChecklist as sc2, STORY_SHAPE as SS2, NARRATION_RULE as NR2, HOOK_RULE as HR2} from '../src/utils/storyCraft.js';
+
+test('28 Dec: the story must prove its lesson, hook must make viewers curious, few numbers, a consequence', () => {
+  const c = sc2();
+  assert.match(c, /\(i\) the lesson FOLLOWS FROM THE STORY/);
+  assert.match(c, /Set "pass" to false if \(b\), \(d\), \(e\), \(f\), \(g\) or \(i\) fails/);
+  assert.match(c, /\(j\), \(k\) or \(l\) is weak, write a note/);
+  assert.match(c, /give 100 only when there are no notes/);
+  assert.match(SS2, /CAUSED by the choice, habit or mistake the lesson is about/);
+  assert.match(SS2, /\(5\) what it cost them/);
+  assert.match(NR2, /at most two numbers/);
+  assert.match(HR2, /makes the viewer want to know what happened/);
+  assert.match(ri2({polish: true}), /passed its quality check, but the reviewer asked/);
+  assert.match(ri2({}), /failed its quality check/);
+});
+
+const POLISH_LINES = ['राजेश के पास पैसे थे, फिर भी उसका सपना टूट गया, और इसकी वजह कोई और नहीं बल्कि वह खुद था।',
+  'दृश्य दो में राजेश एक छोटे शहर का डिज़ाइनर था, जो हर शाम दोस्तों से कहता कि अगले साल अपना स्टूडियो खोलेगा।',
+  'उसका दोस्त अमन उसी समय से छोटे छोटे काम लेने लगा, क्योंकि उसे पता था कि ग्राहक धीरे धीरे बनते हैं।',
+  'राजेश हर बार यही सोचता रहा कि अभी सही समय नहीं आया, क्योंकि उसे डर था कि लोग उसकी गलती पर हँसेंगे।',
+  'फिर अचानक कंपनी ने छंटनी कर दी, और अमन के पास पहले से ग्राहक थे जबकि राजेश के पास कोई नहीं था।',
+  'छह महीने बाद उसकी आधी से ज़्यादा बचत किराए में चली गई, और स्टूडियो सिर्फ़ एक सपना रह गया।',
+  'कड़वा सच यह है कि सही समय का इंतज़ार करने वालों का समय कभी नहीं आता, इसलिए आज ही पहला छोटा कदम उठाइए।'];
+const passedStory = () => ({title: 'T', hook: 'राजेश के पास पैसे थे, फिर भी सपना टूटा', scenes: POLISH_LINES.map((narration, i) => ({sceneNumber: i + 1, narration, visualPrompt: `scene ${i + 1}`}))});
+test('a passed script with notes is improved and kept only if it passes again', async () => {
+  const story = passedStory();
+  let label = '';
+  const provider = {generateJson: async (_i, input, l) => { label = l; return {hook: input.hook, scenes: input.scenes.map(s => ({...s, narration: s.narration.replace('दृश्य दो', 'हिस्से दो')}))}; }};
+  const after = [];
+  const ok = await polishScript({provider, story, qa: {pass: true, score: 85, notes: ['scene 1: hook is vague']}, language: 'Hindi', maxSeconds: 90,
+    after: s => after.push(s.title), check: async (_s, focus) => { assert.match(focus, /hook is vague/); return {pass: true, score: 95, notes: []}; }});
+  assert.equal(ok.polished, true); assert.equal(ok.qa.score, 95); assert.equal(label, POLISH_LABEL); assert.deepEqual(after, ['T']);
+  assert.match(ok.story.scenes[1].narration, /हिस्से दो/); assert.match(story.scenes[1].narration, /दृश्य दो/, 'original untouched');
+  const kept = await polishScript({provider, story, qa: {pass: true, score: 85, notes: ['x']}, language: 'Hindi', maxSeconds: 90, check: async () => ({pass: false, score: 60, notes: ['new problem']})});
+  assert.equal(kept.polished, false); assert.equal(kept.story, story); assert.equal(kept.qa.score, 85); assert.match(kept.why, /passed script is kept/);
+  const none = await polishScript({provider, story, qa: {pass: true, score: 100, notes: []}, check: async () => { throw new Error('should not run'); }});
+  assert.equal(none.polished, false);
+  const failed = await polishScript({provider, story, qa: {pass: false, notes: ['x']}, check: async () => { throw new Error('should not run'); }});
+  assert.equal(failed.polished, false, 'failed scripts go to the fix rounds, not here');
+  const broken = await polishScript({provider: {generateJson: async () => { throw new Error('rate limit'); }}, story, qa: {pass: true, notes: ['x']}, language: 'Hindi', maxSeconds: 90, check: async () => ({pass: true})});
+  assert.equal(broken.polished, false); assert.equal(broken.story, story);
+});

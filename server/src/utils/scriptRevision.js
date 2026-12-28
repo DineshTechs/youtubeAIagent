@@ -5,14 +5,17 @@
 import {expectedWords, scriptJunk} from './scriptShape.js';
 
 export const REVISION_LABEL = 'story generation revision';
+export const POLISH_LABEL = 'story generation improvement';
 // A recheck can find one more small problem: up to two fix rounds, then the script is dropped.
 export const MAX_FIX_ROUNDS = 2;
 
-export function revisionInstruction({language = 'Hindi', maxSeconds = 60} = {}) {
+export function revisionInstruction({language = 'Hindi', maxSeconds = 60, polish = false} = {}) {
   const words = expectedWords(maxSeconds, language);
   return [
     'You are the script editor for a short YouTube story video.',
-    'The script in INPUT failed its quality check for the reasons listed in "problems". Fix every listed problem with the smallest changes that do it.',
+    polish
+      ? 'The script in INPUT passed its quality check, but the reviewer asked for the improvements listed in "problems". Make every one of them with the smallest changes that do it; when a note asks for the story to prove its lesson, change the turning point so it is caused by the choice or habit the lesson is about.'
+      : 'The script in INPUT failed its quality check for the reasons listed in "problems". Fix every listed problem with the smallest changes that do it.',
     `Keep everything that already works: the same story, people, facts, numbers, language (${language}), scene order, and each scene's visualPrompt (change a visualPrompt only if that scene's subject or action changes). Do not shorten scenes that have no problem.`,
     'Rules the fixed script must follow: the hook is said as the first words of scene 1 and is never repeated or reworded right after it (not in the next sentence or the next scene); bringing it back at the end as the moral of the story is good, so keep such a callback; the core truth or lesson is said plainly in exactly one sentence; every scene is told in connected spoken sentences that explain what happens, why, and how the person feels (not notes); the last scene gives a practical takeaway; no idea or sentence is said twice.',
     'When a problem asks for more length or explanation, tell the same story more fully: add what people feel and why they act that way, especially in a scene that explains WHY it happens; never pad or repeat.',
@@ -45,10 +48,10 @@ export function applyRevision(story = {}, answer = {}) {
 }
 
 // Asks the AI for the fixed script. Returns {revised, story, why}; the caller checks it again.
-export async function reviseScript({provider, story, problems, language, maxSeconds}) {
+export async function reviseScript({provider, story, problems, language, maxSeconds, polish = false}) {
   if (typeof provider?.generateJson !== 'function') return {revised: false, story, why: 'this AI cannot fix scripts'};
   let answer;
-  try { answer = await provider.generateJson(revisionInstruction({language, maxSeconds}), revisionInput(story, problems), REVISION_LABEL); }
+  try { answer = await provider.generateJson(revisionInstruction({language, maxSeconds, polish}), revisionInput(story, problems), polish ? POLISH_LABEL : REVISION_LABEL); }
   catch (e) { return {revised: false, story, why: `could not fix it (${String(e?.message || e).slice(0, 200)})`}; }
   const r = applyRevision(story, answer);
   if (!r.ok) return {revised: false, story, why: r.why};
@@ -59,4 +62,21 @@ export async function reviseScript({provider, story, problems, language, maxSeco
 
 export function revisionRecheck(problems = []) {
   return `This script was just revised to fix: ${(Array.isArray(problems) ? problems : [problems]).join('; ').slice(0, 600)}. Check that those problems are really fixed and that the story still flows naturally: scene 1 opens with the hook, each scene leads into the next, nothing is missing or abrupt, and nothing is said twice in a row (the hook coming back at the end as the moral is fine).`;
+}
+
+// 28 Dec 2026: a script that PASSES but has reviewer notes (weak hook, too many numbers, a
+// lesson the story does not prove, no consequence) gets one improvement round. The improved
+// script is kept only if it passes its check again; otherwise the passed one is used as it was.
+// check(story, focus) runs the quality check; after(story) re-applies the hook and closing line.
+export async function polishScript({provider, story, qa, language, maxSeconds, check, after}) {
+  const notes = (qa?.notes || []).map(n => String(n || '').trim()).filter(Boolean).slice(0, 8);
+  if (!qa?.pass || !notes.length) return {polished: false, story, qa, notes, why: 'nothing to improve'};
+  const rev = await reviseScript({provider, story, problems: notes, language, maxSeconds, polish: true});
+  if (!rev.revised) return {polished: false, story, qa, notes, why: rev.why};
+  if (after) after(rev.story);
+  let again;
+  try { again = await check(rev.story, revisionRecheck(notes)); }
+  catch (e) { return {polished: false, story, qa, notes, why: `the improved script could not be checked (${String(e?.message || e).slice(0, 150)})`}; }
+  if (!again?.pass) return {polished: false, story, qa, notes, why: `the improved script did not pass its check (score ${again?.score ?? 'n/a'}), so the passed script is kept`};
+  return {polished: true, story: rev.story, qa: again, notes, why: ''};
 }

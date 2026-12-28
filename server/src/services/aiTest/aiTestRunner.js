@@ -23,7 +23,7 @@ import {buildVisualDirectorInstruction, normalizeVisualPlan, castForScene} from 
 import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils/imagePrompt.js';
 import {addCastReference, referencesFor} from '../../utils/cloudflareImage.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
-import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS} from '../../utils/scriptRevision.js';
+import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS, polishScript} from '../../utils/scriptRevision.js';
 
 export const KINDS = ['script', 'pictures', 'voice'];
 export const MODES = ['order', 'one', 'each'];
@@ -195,6 +195,16 @@ export function createAiTestRunner(deps) {
         s.status = out?.pass ? 'done' : 'warning';
         s.detail = `${out?.pass ? 'Passed' : 'Failed: a real video would throw this script away and write a new one'} (score ${out?.score ?? 'n/a'}).${(out?.notes || []).length ? ` ${(out.notes || []).map(n => clip(n, 200)).join(' · ')}` : ''}`;
         return out;
+      });
+      // Same as a real video (28 Dec 2026): a passed script with notes gets one improvement round.
+      if (qa?.pass && (qa.notes || []).length) qa = await stage(run, item, 'Improve script', async s => {
+        const pol = await polishScript({provider, story, qa, language, maxSeconds: seconds,
+          after: x => { applyOpeningHook(x, language); ensureClosingLine(x, channelProfile.characters); },
+          check: (x, focus) => provider.qualityCheck({story: x, series, channelProfile: profile, focus})});
+        if (pol.polished) Object.assign(story, {hook: pol.story.hook, scenes: pol.story.scenes, script: pol.story.script});
+        s.status = 'done';
+        s.detail = `Notes from the check: ${pol.notes.map(n => clip(n, 140)).join(' · ')}. ${pol.polished ? `Improved the script on these points; it passed its check again (score ${pol.qa?.score ?? 'n/a'}).` : `Kept the passed script: ${pol.why}.`}`;
+        return pol.qa;
       });
     }
     const scenes = (story.scenes || []).map((x, i) => ({sceneNumber: x.sceneNumber || i + 1, narration: x.narration || '', visualPrompt: x.visualPrompt || '', onScreenText: x.onScreenText || '', durationSec: x.durationSec || null, words: words(x.narration)}));

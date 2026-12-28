@@ -22,7 +22,7 @@ import {checkNarration} from '../services/media/narrationCheck.js';
 import {runVideoQualityAssurance} from '../services/video/qualityAssurance.js';
 import {makeSrt} from '../utils/srt.js';
 import {applyOpeningHook,chooseHook,removeRepeatedOpening,hookRepeatsLater,mentionsHookRepeat,FLOW_RECHECK} from '../utils/openingRetention.js';
-import {reviseScript,revisionRecheck,MAX_FIX_ROUNDS} from '../utils/scriptRevision.js';
+import {reviseScript,revisionRecheck,MAX_FIX_ROUNDS,polishScript} from '../utils/scriptRevision.js';
 import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
@@ -312,6 +312,15 @@ async function runJob(job){
         await updateJob(jobId,22,'SCRIPT_QA',`Script QA after fix round ${round} ${qa.pass?'passed':'failed'} (${qa.score ?? 'n/a'}).`);
       }
       if(!qa.pass){await topicFailed('script QA');throw new Error(`Script QA failed: ${(qa.notes||[]).join('; ')}`);}
+      // Passed with notes (28 Dec 2026): one improvement round; kept only if it passes again.
+      if((qa.notes||[]).length){
+        await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Script passed (${qa.score ?? 'n/a'}) with notes: ${(qa.notes||[]).join('; ').slice(0,300)}. Improving the script on these points, then checking it again.`}}});
+        const pol=await polishScript({provider:aiProvider,story:storyData,qa,language:channelProfile.language,maxSeconds:job.payload?.durationSec||engStory.targetSeconds||55,
+          after:s=>{applyOpeningHook(s,requestedLanguage);ensureClosingLine(s,channelProfile.characters);},
+          check:(s,focus)=>traceStage(jobId,'SCRIPT_QA_IMPROVED',{title:s?.title,sceneCount:s.scenes.length,improved:(qa.notes||[]).slice(0,8)},()=>aiProvider.qualityCheck({story:s,series,channelProfile,focus}),{provider:job.payload?.aiProvider||'active'})});
+        if(pol.polished){storyData=pol.story;qa=pol.qa;openingHookResult=applyOpeningHook(storyData,requestedLanguage);}
+        await updateJob(jobId,22,'SCRIPT_QA',pol.polished?`Improved script passed its check (${qa.score ?? 'n/a'}).`:`Kept the passed script: ${pol.why}.`);
+      }
       await advanceTopic();
       story=await Story.create({...storyData,seriesId:series._id,episodeNumber,qa,youtubeOptimization,channelProfile});
       video=await Video.create({storyId:story._id,seriesId:series._id,title:story.title,status:'ASSETS_GENERATING',qa,statusHistory:[{status:'ASSETS_GENERATING',message:'Video created; media generation started.',attempt:0,source:'VIDEO'}]});

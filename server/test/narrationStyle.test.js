@@ -29,7 +29,7 @@ test('every script AI is told to narrate like a storyteller, and the quality che
   assert.match(sceneRule(60), /Narrate like a storyteller talking to one viewer, never like notes/);
   assert.match(sceneRule(60), /क्योंकि, फिर, तभी, लेकिन, इसलिए/);
   assert.match(storyChecklist(), /\(g\) the narration is told as connected spoken sentences/);
-  assert.match(storyChecklist(), /\(b\), \(d\), \(e\), \(f\) or \(g\) fails/);
+  assert.match(storyChecklist(), /\(b\), \(d\), \(e\), \(f\), \(g\) or \(i\) fails/);
 });
 
 test("the package skill's reasoning is cut from the title; real title parts stay", () => {
@@ -60,8 +60,8 @@ test('a line said again right after is a problem; the hook coming back at the en
 import {lengthAim} from '../src/utils/scriptShape.js';
 test('every script follows a story shape with a scene that explains why, and aims for 70-90% of the limit', () => {
   const r = sceneRule(90);
-  assert.match(r, /\(3\) what happens and the turning point; \(4\) WHY it happens/);
-  assert.match(r, /\(6\) what the viewer should do about it, where the hook may come back as the moral/);
+  assert.match(r, /\(3\) what happens and the turning point, CAUSED by .*\(4\) WHY it happens/);
+  assert.match(r, /\(7\) what the viewer should do about it, where the hook may come back as the moral/);
   assert.match(lengthAim(90, 'Hindi'), /aim for about 63-81 seconds \(about 145-186 spoken words\) and use that room to explain why things happen, never to repeat/);
   assert.match(storyChecklist(), /\(h\) the story explains WHY it happens[\s\S]*\(h\) alone does not fail the script/);
   const ravi = scriptShape(scenesOf(NOTES), {targetSeconds: 90, language: 'Hindi'});
