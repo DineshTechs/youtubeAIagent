@@ -8,7 +8,8 @@ export const DEFAULT_FACT_SETTINGS = {
   sources: ['pexels', 'pixabay'],   // order to search in
   aiFallback: true,                  // no fitting clip → an AI picture for that scene
   minClipSeconds: 4,                 // shorter clips are skipped (a clip is looped if shorter than its scene)
-  preferPortrait: true               // vertical clips first; landscape clips are cropped
+  preferPortrait: true,              // vertical clips first; landscape clips are cropped
+  aiOnly: false                      // 28 Dec 2026: no stock search at all, AI pictures for every scene
 };
 export function factSettingsOf(profile = {}) {
   const f = profile?.factVideo || {};
@@ -17,7 +18,8 @@ export function factSettingsOf(profile = {}) {
     sources: sources.length ? [...new Set(sources)] : DEFAULT_FACT_SETTINGS.sources,
     aiFallback: f.aiFallback !== false,
     minClipSeconds: Math.min(15, Math.max(1, Number(f.minClipSeconds) || DEFAULT_FACT_SETTINGS.minClipSeconds)),
-    preferPortrait: f.preferPortrait !== false
+    preferPortrait: f.preferPortrait !== false,
+    aiOnly: f.aiOnly === true
   };
 }
 export const isFactStyle = profile => String(profile?.content?.videoStyle || '') === 'facts';

@@ -7,11 +7,11 @@ const STEPS = [
   ['Topic', 'Next topic from the profile\'s queue (refilled with fact topics automatically), or the one you type.'],
   ['Fact script', 'The script AI writes 4–6 true, well-known facts in spoken Hindi: each with why or how, and an everyday comparison. The most surprising fact comes last. Each scene also gets a short English search phrase for its clip.'],
   ['Fact check', 'A reviewer AI checks every fact is true, explained simply, not repeated and free of grammar mistakes. A false or doubtful fact fails the script; it is then fixed or rewritten.'],
-  ['Stock clips', 'For every scene the phrase is searched on Pexels / Pixabay (in your order). The best vertical HD clip is downloaded; the same clip is never used twice in one video. No clip fits → an AI picture (if allowed).'],
+  ['Stock clips', 'For every scene the phrase is searched on Pexels / Pixabay (in your order). The best vertical HD clip is downloaded; the same clip is never used twice in one video. No clip fits → an AI picture (if allowed). With “AI pictures only”, no clips are searched and every scene gets an AI picture.'],
   ['Voice & captions', 'The same narration voices, word-by-word captions, music and checks as your story videos.'],
   ['Render & upload', 'Clips are cut or looped to each scene\'s narration, cropped to 9:16, joined, then sent for approval / uploaded like any other video.']
 ];
-const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 'Pixabay, then Pexels'], ['pexels', 'Pexels only'], ['pixabay', 'Pixabay only']];
+const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 'Pixabay, then Pexels'], ['pexels', 'Pexels only'], ['pixabay', 'Pixabay only'], ['ai', 'AI pictures only (no stock clips)']];
 const NAME = {pexels: 'Pexels', pixabay: 'Pixabay'};
 
 function Check({ok, children}) { return <li className={ok ? 'ok' : 'missing'}><span aria-hidden="true">{ok ? '✓' : '✕'}</span> {children}</li>; }
@@ -41,14 +41,14 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   const profile = status?.profiles.find(p => p.id === pid) || null;
   useEffect(() => {
     if (!profile) { setForm(null); return; }
-    setForm({niche: profile.niche || '', videoStyle: profile.videoStyle, sources: (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false});
+    setForm({niche: profile.niche || '', videoStyle: profile.videoStyle, sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false});
   }, [pid, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!profile || !form) return;
     setBusy(true); setMsg('');
     try {
-      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, videoStyle: form.videoStyle, factVideo: {sources: form.sources.split(','), aiFallback: form.aiFallback, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
+      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, videoStyle: form.videoStyle, factVideo: {...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
       setMsg('Fact video settings saved for this profile.'); await load();
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
@@ -74,6 +74,7 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
     <section className="card">
       <h3>Ready to make fact videos?</h3>
       {!status ? <p className="muted">Loading…</p> : <ul className="factChecks">
+        {profile?.videoStyle === 'facts' && profile.factVideo?.aiOnly && <Check ok>{profile.name}: AI pictures only — no stock keys needed (Cloudflare FLUX pictures for every scene)</Check>}
         <Check ok={keys.pexels}>Pexels API key {keys.pexels ? 'saved' : <>missing — <button className="linkish" onClick={onOpenKeys}>add it in Settings → API keys</button> (free at pexels.com/api)</>}</Check>
         <Check ok={keys.pixabay}>Pixabay API key {keys.pixabay ? 'saved' : <>missing (optional backup) — <button className="linkish" onClick={onOpenKeys}>add it</button></>}</Check>
         <Check ok={factProfiles.length > 0}>{factProfiles.length ? `Fact profiles: ${factProfiles.map(p => p.name).join(', ')}` : <>No profile uses the fact style yet — pick a profile below and set its style to “Fact video”, or <button className="linkish" onClick={() => onOpenProfile?.('')}>create a new profile</button>.</>}</Check>
@@ -91,9 +92,9 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
           <label className="field"><span>Video style</span><select value={form.videoStyle} onChange={e => setForm(f => ({...f, videoStyle: e.target.value}))}><option value="facts">Fact video (stock clips)</option><option value="story">Story video (AI pictures)</option></select></label>
           <label className="field"><span>Niche (what the facts are about)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. Amazing Science facts"/></label>
           <label className="field"><span>Clip sources (in order)</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-          <label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>
+          {form.sources !== 'ai' && <><label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>
           <label className="toggle"><input type="checkbox" checked={form.aiFallback} onChange={e => setForm(f => ({...f, aiFallback: e.target.checked}))}/><span><b>AI picture when no clip fits</b><small>Off: the video stops instead, so you can change that scene's search words.</small></span></label>
-          <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to fill 9:16.</small></span></label>
+          <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to fill 9:16.</small></span></label></>}
         </div>
         <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save fact video settings'}</button>{msg && <span className="muted small">{msg}</span>}</div>
       </>}

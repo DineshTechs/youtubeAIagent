@@ -378,7 +378,8 @@ async function runJob(job){
     const factSettings=factSettingsOf(channelProfile);
     const sceneClips=[];
     const usedClips=new Set((video.mediaAssetDetails||[]).map(a=>a?.clip?.id).filter(Boolean));
-    if(aiMedia.visualDirector?.enabled !== false && !useMockImages && !factStyle){
+    // "AI pictures only" fact profiles get the picture plan like story videos do.
+    if(aiMedia.visualDirector?.enabled !== false && !useMockImages && (!factStyle||factSettings.aiOnly)){
       const visualDirectorProvider=await getActiveProvider();
       try {
         visualDirectorPlan=await traceStage(jobId,'VISUAL_DIRECTOR',{sceneCount:story.scenes.length,language:series.language||'English',inputScenes:story.scenes.map(s=>({sceneNumber:s.sceneNumber,narration:s.narration,visualPrompt:s.visualPrompt}))},()=>runVisualDirectorPlan(story,series,channelProfile,visualDirectorProvider,aiMedia),{enabled:true,provider:aiMedia.activeProvider||'active'});
@@ -503,7 +504,7 @@ async function runJob(job){
       if(sceneRefs.length&&selectedImageProvider==='cloudflare')await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: keeping ${sceneRefs.map(r=>`${r.name} (from scene ${r.sceneNumber})`).join(', ')} looking the same with reference pictures.`}}});
       const savedAsset=video.mediaAssetDetails?.find(x=>Number(x.sceneNumber)===Number(sceneNumber));
       // Fact video: a real stock clip for this scene (Pexels / Pixabay), its still frame is the scene's picture.
-      if(factStyle&&!useMockImages){
+      if(factStyle&&!useMockImages&&!factSettings.aiOnly){
         const pad=String(i+1).padStart(2,'0');
         const forceStock=Boolean(job.payload?.forceRegenerateAllScenes)||Number(job.payload?.forceRegenerateSceneNumber||0)===Number(sceneNumber);
         const tag=forceStock?`-${String(jobId).slice(-6)}-${Date.now()}`:'';
