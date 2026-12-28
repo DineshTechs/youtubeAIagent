@@ -33,9 +33,8 @@ test('other Sarvam calls run without thinking; other providers get no Sarvam fie
     await sarvam().qualityCheck({story: {scenes: []}, series: {}});
     await compatibleProvider({name: 'Groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm'}).qualityCheck({story: {scenes: []}, series: {}});
   });
-  assert.equal(bodies[0].reasoning_effort, null);
-  assert.ok('reasoning_effort' in bodies[0]);
-  assert.equal(bodies[1].reasoning_effort, 'low', 'Groq keeps its own low reasoning');
+  assert.equal(bodies[0].reasoning_effort, 'low', '28 Dec: the quality check thinks too');
+  assert.equal(bodies[1].reasoning_effort, 'low', 'Groq keeps its own low reasoning (high only for gpt-oss quality checks)');
   assert.equal(bodies[1].reasoning_format, 'hidden');
 });
 

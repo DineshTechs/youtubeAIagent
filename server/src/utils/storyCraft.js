@@ -48,9 +48,10 @@ export function storyChecklist() {
     + '(j) the hook makes the viewer curious (a surprising fact, a contradiction or a question the story answers), not a vague slogan or the moral itself; '
     + '(k) the narration uses everyday spoken words, not formal written ones, and at most two numbers in the whole script; '
     + '(l) before the lesson, the story shows what it cost the person or what changed in the end. '
+    + '(m) everything is CONSISTENT and believable: a person who dies or leaves never appears alive or present later, and the ending never has anyone do something with a person the story has lost; who owns a phone, a message or money stays the same; the hook\'s promise is answered by the story (a hook about the father is a story about the father); medical, legal and money details are realistic. (m) fails if any of this is broken; '
     + 'If (j), (k) or (l) is weak, write a note naming the scene and a better wording, but they alone do not fail the script. '
     + 'Score honestly: give 100 only when there are no notes at all; take off about 5 points for each note. '
-    + 'Set "pass" to false if (b), (d), (e), (f), (g) or (i) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
+    + 'Set "pass" to false if (b), (d), (e), (f), (g), (i) or (m) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
     + 'Also set "pass" to false for clear grammar or wrong-word mistakes in the narration language, and quote them in "notes". '
     + QA_PASS_RULE;
 }
@@ -58,3 +59,27 @@ export function storyChecklist() {
 // 27 Dec 2026: scripts failed at score 78 on matters of taste. The check now fails only for
 // real problems; suggestions still go in the notes.
 export const QA_PASS_RULE = 'PASS RULE: set "pass" to false ONLY for the failures named above or for unsafe, misleading, unsupported, copied or off-audience content. Do not fail a script for style preferences or possible improvements: write those in "notes" and keep "pass" true. Name the exact scene and the exact problem in every note, so it can be fixed.';
+
+// 28 Dec 2026: the check gave 100 with no notes to a script whose mother dies in scene 6 and
+// is visited every Sunday in scene 8 (its whole answer was 131 tokens). Now it must give a
+// verdict on every point FIRST, and the app works out pass and score from those verdicts.
+export const QA_POINTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'];
+export const QA_FAIL_POINTS = ['b', 'd', 'e', 'f', 'g', 'i', 'm'];
+export const QA_JSON = '{"checks":{"a":"ok","b":"ok","c":"ok","d":"ok","e":"ok","f":"ok","g":"ok","h":"ok","i":"ok","j":"ok","k":"ok","l":"ok","m":"ok"},"pass":true,"score":0,"notes":["scene N: the problem → a better wording"]}';
+export const QA_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and decide each point (a)-(m) one by one; in "checks" write "ok", "weak" or "fail" for every point (use "ok" for a point that does not apply). Only then set "pass" and "score". Every "weak" or "fail" needs a note that names the scene, the exact problem and a better wording. Grammar or wrong-word mistakes go in "notes" and count as a fail of (g). ';
+const VERDICT = v => { const s = String(v || '').toLowerCase(); return /fail|no\b|false/.test(s) ? 'fail' : /weak|partial|minor/.test(s) ? 'weak' : 'ok'; };
+// pass/score from the per-point verdicts: the AI cannot pass a script it marked as failing.
+// Answers without "checks" (an older or different AI) are left as they are.
+export function applyQaChecks(qa) {
+  if (!qa || typeof qa !== 'object' || !qa.checks || typeof qa.checks !== 'object') return qa;
+  const checks = {};
+  for (const k of QA_POINTS) checks[k] = VERDICT(qa.checks[k] ?? qa.checks[k.toUpperCase()] ?? qa.checks[`(${k})`]);
+  const failed = QA_FAIL_POINTS.filter(k => checks[k] === 'fail');
+  const fails = QA_POINTS.filter(k => checks[k] === 'fail').length, weak = QA_POINTS.filter(k => checks[k] === 'weak').length;
+  const notes = (Array.isArray(qa.notes) ? qa.notes : []).map(n => String(n || '').trim()).filter(Boolean);
+  if (failed.length && !notes.length) notes.push(`failed point(s) ${failed.map(k => `(${k})`).join(', ')}`);
+  const pass = qa.pass !== false && failed.length === 0;
+  const fromChecks = Math.max(0, 100 - fails * 15 - weak * 5);
+  const score = Math.min(Number.isFinite(Number(qa.score)) && Number(qa.score) > 0 ? Number(qa.score) : fromChecks, fromChecks, pass ? 100 : 69);
+  return {...qa, checks, pass, score, notes};
+}

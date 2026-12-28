@@ -5,7 +5,7 @@ import {recordTokens} from './tokenUsage.js';
 // Which AI a base URL belongs to, for the token usage log.
 const HOST_NAMES = [[/groq\.com/i, 'Groq'], [/mistral\.ai/i, 'Mistral'], [/nvidia\.com/i, 'NVIDIA'], [/cloudflare\.com/i, 'Cloudflare Workers AI'], [/openrouter\.ai/i, 'OpenRouter'], [/sarvam\.ai/i, 'Sarvam AI'], [/cerebras\.ai/i, 'Cerebras'], [/sambanova\.ai/i, 'SambaNova'], [/github\.ai|azure\.com/i, 'GitHub Models'], [/cohere\.(ai|com)/i, 'Cohere'], [/deepseek\.com/i, 'DeepSeek'], [/localhost|127\.0\.0\.1/i, 'Ollama']];
 export const providerNameFor = (baseUrl = '') => HOST_NAMES.find(([re]) => re.test(baseUrl))?.[1] || 'AI';
-import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
+import {sceneRule,HOOK_RULE,storyChecklist,QA_JSON,QA_ANSWER_RULE,applyQaChecks} from '../../utils/storyCraft.js';
 import {lengthAim} from '../../utils/scriptShape.js';
 import { env } from '../../config/env.js';
 
@@ -82,8 +82,13 @@ function outputCap(baseUrl, label, maxOutputTokens) {
 // Thinking settings for AIs whose thinking counts toward max_tokens: short thinking for
 // scripts, off for everything else and for a retry after a cut-off script (thinking = null).
 // DeepSeek (26 Dec 2026) thinks at "high" effort unless told otherwise.
-function thinkingFields(baseUrl, label, thinking) {
-  const on = thinking !== undefined ? thinking !== null : /story generation/i.test(label);
+// The quality check thinks harder than the writer (28 Dec 2026): it has to catch the writer's mistakes.
+const QA_MAX_TOKENS = Number(process.env.QA_MAX_TOKENS) || 3000;
+const isQa = label => /quality check/i.test(label);
+function thinkingFields(baseUrl, label, thinking, model = '') {
+  // gpt-oss on Groq / Cerebras: reasoning effort high for the check (others keep their default).
+  if (isQa(label) && thinking === undefined && /gpt-oss/i.test(model) && /cerebras\.ai/i.test(baseUrl)) return {reasoning_effort: 'high'};
+  const on = thinking !== undefined ? thinking !== null : /story generation/i.test(label) || isQa(label);
   if (/sarvam\.ai/i.test(baseUrl)) return {reasoning_effort: on ? (thinking || 'low') : null};
   if (/deepseek\.com/i.test(baseUrl)) return on ? {thinking: {type: 'enabled'}, reasoning_effort: thinking || 'low'} : {thinking: {type: 'disabled'}};
   return {};
@@ -97,7 +102,7 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
     ],
     max_tokens: exactMaxTokens || outputCap(baseUrl, label, maxOutputTokens),
     temperature,
-    ...thinkingFields(baseUrl, label, thinking)
+    ...thinkingFields(baseUrl, label, thinking, model)
   };
 
   // GPT-OSS on Groq supports JSON mode. Hidden reasoning keeps reasoning tokens
@@ -105,7 +110,7 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
   if (jsonMode) {
     body.response_format = { type: 'json_object' };
     // Groq-only options; other providers (Mistral, GitHub, Cohere…) reject unknown fields.
-    if (/groq\.com/i.test(baseUrl)) { body.reasoning_format = 'hidden'; body.reasoning_effort = 'low'; }
+    if (/groq\.com/i.test(baseUrl)) { body.reasoning_format = 'hidden'; body.reasoning_effort = isQa(label) && /gpt-oss/i.test(model) ? 'high' : 'low'; }
   }
 
   aiProgress(`Waiting for ${label} (${model}).`, { label });
@@ -254,8 +259,9 @@ export class OpenAICompatibleProvider {
 
   async qualityCheck({ story, series, channelProfile={}, focus='' }) {
     const compactStory={title:story?.title,topic:story?.topic,hook:story?.hook,scenes:Array.isArray(story?.scenes)?story.scenes.map(s=>({sceneNumber:s.sceneNumber,narration:s.narration,onScreenText:s.onScreenText,visualPrompt:s.visualPrompt})):[]};
-    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return ONLY JSON: {"pass":true,"score":100,"notes":[]}. Keep notes short (max 5). STORY: ${JSON.stringify(compactStory)}`;
-    return requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} quality check`,temperature:Math.min(this.temperature,0.3),maxOutputTokens:Math.min(this.maxOutputTokens||600,600)});
+    const prompt=`Review this YouTube video script for the channel profile below. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration quality and production readiness. Do not apply children's-content assumptions unless the profile safetyMode explicitly says kids-and-family. Channel profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Check only supplied content and flag unsupported factual claims, unsafe instructions, plagiarism-like copying, misleading claims or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} ${QA_ANSWER_RULE}Return ONLY JSON in this shape: ${QA_JSON}. Keep each note short (at most 8 notes). STORY: ${JSON.stringify(compactStory)}`;
+    // Room to think and answer every point (thinking counts toward max_tokens on these AIs).
+    return applyQaChecks(await requestJson({baseUrl:this.baseUrl,apiKey:this.apiKey,model:this.model,prompt,label:`${this.name} quality check`,temperature:Math.min(this.temperature,0.3),maxOutputTokens:QA_MAX_TOKENS}));
   }
 
   async generateJson(instruction, input = {}, label = 'JSON generation') {

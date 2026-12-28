@@ -2,14 +2,14 @@ import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress} from './aiEvents.js';
 import {recordTokens} from './tokenUsage.js';
-import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
+import {sceneRule,HOOK_RULE,storyChecklist,QA_ANSWER_RULE,applyQaChecks,QA_POINTS} from '../../utils/storyCraft.js';
 import {lengthAim} from '../../utils/scriptShape.js';
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../../config/env.js';
 
 function requireKey() { if (!env.geminiKey) throw new Error('GEMINI_API_KEY is not configured.'); }
 const storySchema={type:'object',properties:{title:{type:'string'},searchPhrase:{type:'string'},topic:{type:'string'},hook:{type:'string'},script:{type:'string'},mood:{type:'string'},scenes:{type:'array',items:{type:'object',properties:{sceneNumber:{type:'integer'},durationSec:{type:'integer'},visualPrompt:{type:'string'},narration:{type:'string'},onScreenText:{type:'string'}},required:['sceneNumber','durationSec','visualPrompt','narration','onScreenText']}}},required:['title','topic','hook','script','scenes']};
-const qaSchema={type:'object',properties:{pass:{type:'boolean'},score:{type:'integer'},notes:{type:'array',items:{type:'string'}}},required:['pass','score','notes']};
+const qaSchema={type:'object',properties:{checks:{type:'object',properties:Object.fromEntries(QA_POINTS.map(k=>[k,{type:'string',enum:['ok','weak','fail']}])),required:QA_POINTS},pass:{type:'boolean'},score:{type:'integer'},notes:{type:'array',items:{type:'string'}}},required:['checks','pass','score','notes'],propertyOrdering:['checks','notes','pass','score']};
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 function statusCode(e){return Number(e?.status||e?.code||e?.response?.status||e?.error?.code||0);}
 function isDailyQuotaExceeded(e){
@@ -105,7 +105,7 @@ export class GeminiProvider {
  }
  async qualityCheck({story,series,channelProfile={},focus=''}){
   const prompt=`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return only JSON matching the schema.`;
-  return this.generateJson(prompt,qaSchema,'quality check',700);
+  return applyQaChecks(await this.generateJson(`${prompt} ${QA_ANSWER_RULE}`,qaSchema,'quality check',2500));
  }
  async testConnection(){const r=await this.ai.models.generateContent({model:this.model,contents:'Return only JSON: {"ok":true}.',config:{responseMimeType:'application/json',thinkingConfig:{thinkingLevel:'low'},maxOutputTokens:50}});return parseJson(r?.text||'','connection test');}
 }

@@ -1,5 +1,5 @@
 import {profileDirectives} from '../channelProfile.js';
-import {sceneRule,HOOK_RULE,storyChecklist} from '../../utils/storyCraft.js';
+import {sceneRule,HOOK_RULE,storyChecklist,QA_JSON,QA_ANSWER_RULE,applyQaChecks} from '../../utils/storyCraft.js';
 import {lengthAim} from '../../utils/scriptShape.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import { env } from '../../config/env.js';
@@ -37,7 +37,7 @@ export class OpenAIProvider {
   return parseJson(result.output_text||'');
  }
  async qualityCheck({story,series,channelProfile={},focus=''}){
-  const result=await openai('responses',{model:this.model,input:[{role:'user',content:`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} Return ONLY JSON: {"pass":boolean,"score":number,"notes":string[]}.`}]},'quality check');
-  return parseJson(result.output_text||'');
+  const result=await openai('responses',{model:this.model,input:[{role:'user',content:`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${storyChecklist()}${focus?` EXTRA CHECK: ${focus}`:''} ${QA_ANSWER_RULE}Return ONLY JSON in this shape: ${QA_JSON}.`}]},'quality check');
+  return applyQaChecks(parseJson(result.output_text||''));
  }
 }

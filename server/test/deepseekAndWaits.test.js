@@ -41,8 +41,9 @@ test('DeepSeek: short thinking for scripts, thinking off for other calls and for
   assert.equal(bodies[0].reasoning_effort, 'low');
   assert.equal(bodies[0].max_tokens, 6000);
   assert.deepEqual(bodies[1].thinking, {type: 'disabled'});
-  assert.deepEqual(bodies[2].thinking, {type: 'disabled'});
-  assert.equal(bodies[2].reasoning_effort, undefined);
+  // 28 Dec 2026: the quality check thinks too (it has to catch the writer's mistakes).
+  assert.deepEqual(bodies[2].thinking, {type: 'enabled'});
+  assert.equal(bodies[2].max_tokens, 3000);
 });
 
 test('Groq at its per-minute limit: waits as long as it says, then succeeds', async () => {
@@ -75,4 +76,36 @@ test('a daily limit is not waited out; still limited after two waits says so', a
 test('error messages carry the AI\'s own words, not cut-off JSON', async () => {
   const {error} = await run([() => new Response(JSON.stringify({message: 'Payment required to access this resource. Visit your billing tab.', type: 'payment_required_error'}), {status: 402})], () => compatibleProvider({name: 'Cerebras', apiKey: 'k', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b'}).generateStory(args));
   assert.match(error.message, /request failed \(402\): Payment required to access this resource/);
+});
+
+import {applyQaChecks, storyChecklist as qaList, QA_JSON} from '../src/utils/storyCraft.js';
+test('28 Dec: Groq gpt-oss checks scripts with high reasoning, answers every point, and cannot pass a failed point', async () => {
+  const answer = JSON.stringify({checks: {a: 'ok', b: 'ok', c: 'ok', d: 'ok', e: 'ok', f: 'ok', g: 'ok', h: 'weak', i: 'fail', j: 'ok', k: 'ok', l: 'ok', m: 'fail'}, pass: true, score: 100, notes: ['scene 8: the mother died in scene 6 but Arjun visits माँ‑बाप every Sunday']});
+  const {result, bodies} = await run([ok(answer)], () => groq().qualityCheck({story: {scenes: [{sceneNumber: 1, narration: 'x'}]}, series: {}}));
+  assert.equal(bodies[0].reasoning_effort, 'high');
+  assert.equal(bodies[0].max_tokens, 3000);
+  const prompt = bodies[0].messages[1].content;
+  assert.match(prompt, /decide each point \(a\)-\(m\) one by one/);
+  assert.match(prompt, /"checks":\{"a":"ok"/);
+  assert.doesNotMatch(prompt, /"score":100/, 'no example score to copy');
+  assert.equal(result.pass, false, 'marked (i) and (m) as failed');
+  assert.equal(result.score, 65, '100 - 2x15 - 5');
+  assert.match(qaList(), /\(m\) everything is CONSISTENT/);
+  assert.match(qaList(), /\(g\), \(i\) or \(m\) fails/);
+  assert.match(QA_JSON, /"m":"ok"/);
+});
+
+test('verdicts decide pass and score; old-style answers are left alone', () => {
+  assert.deepEqual(applyQaChecks({pass: true, score: 100, notes: []}), {pass: true, score: 100, notes: []});
+  const allOk = applyQaChecks({checks: Object.fromEntries('abcdefghijklm'.split('').map(k => [k, 'ok'])), pass: true, score: 100, notes: []});
+  assert.equal(allOk.pass, true); assert.equal(allOk.score, 100);
+  const weak = applyQaChecks({checks: {j: 'weak', k: 'Weak'}, pass: true, score: 100, notes: ['scene 1: vague hook', 'scene 3: four numbers']});
+  assert.equal(weak.pass, true); assert.equal(weak.score, 90, 'notes cost points');
+  const lowOwn = applyQaChecks({checks: {j: 'weak'}, pass: true, score: 80, notes: ['x']});
+  assert.equal(lowOwn.score, 80, 'the lower of the two scores');
+  const failNoNote = applyQaChecks({checks: {m: 'FAIL'}, pass: true, score: 95, notes: []});
+  assert.equal(failNoNote.pass, false); assert.ok(failNoNote.score <= 69); assert.match(failNoNote.notes[0], /\(m\)/);
+  const cFail = applyQaChecks({checks: {c: 'fail'}, pass: true, score: 90, notes: ['no concrete detail']});
+  assert.equal(cFail.pass, true, '(c) alone does not fail'); assert.equal(cFail.score, 85);
+  assert.equal(applyQaChecks({checks: {b: 'ok'}, pass: false, score: 40, notes: ['unsafe']}).pass, false, 'the AI can still fail it for safety');
 });
