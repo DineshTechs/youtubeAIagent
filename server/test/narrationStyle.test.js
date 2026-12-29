@@ -29,7 +29,7 @@ test('every script AI is told to narrate like a storyteller, and the quality che
   assert.match(sceneRule(60), /Narrate like a storyteller talking to one viewer, never like notes/);
   assert.match(sceneRule(60), /क्योंकि, फिर, तभी, लेकिन, इसलिए/);
   assert.match(storyChecklist(), /\(g\) the narration is told as connected spoken sentences/);
-  assert.match(storyChecklist(), /\(b\), \(d\), \(e\), \(f\), \(g\), \(i\) or \(m\) fails/);
+  assert.match(storyChecklist(), /\(b\), \(d\), \(e\), \(f\), \(g\), \(i\), \(m\), \(n\), \(o\) or \(p\) fails/);
 });
 
 test("the package skill's reasoning is cut from the title; real title parts stay", () => {

@@ -89,7 +89,7 @@ test('the picture check sends a small JPEG to the AI and reads its score', async
 });
 
 test('only providers with a picture model offer the picture check; the chain passes over the others', async () => {
-  assert.equal(visionModelFor('Groq', {}), 'meta-llama/llama-4-scout-17b-16e-instruct');
+  assert.equal(visionModelFor('Groq', {}), '', 'Groq has no picture model now (29 Dec 2026)');
   assert.equal(visionModelFor('Groq', {GROQ_VISION_MODEL: 'off'}), '');
   assert.equal(visionModelFor('Cloudflare Workers AI', {CLOUDFLARE_WORKERS_AI_VISION_MODEL: '@cf/meta/llama-3.2-11b-vision-instruct'}), '@cf/meta/llama-3.2-11b-vision-instruct');
   assert.equal(visionModelFor('NVIDIA', {}), '');

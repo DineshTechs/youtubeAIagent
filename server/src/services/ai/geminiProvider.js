@@ -10,7 +10,8 @@ import { env } from '../../config/env.js';
 
 function requireKey() { if (!env.geminiKey) throw new Error('GEMINI_API_KEY is not configured.'); }
 const storySchema={type:'object',properties:{title:{type:'string'},searchPhrase:{type:'string'},topic:{type:'string'},hook:{type:'string'},script:{type:'string'},mood:{type:'string'},scenes:{type:'array',items:{type:'object',properties:{sceneNumber:{type:'integer'},durationSec:{type:'integer'},visualPrompt:{type:'string'},narration:{type:'string'},onScreenText:{type:'string'},stockQuery:{type:'string'}},required:['sceneNumber','durationSec','visualPrompt','narration','onScreenText']}}},required:['title','topic','hook','script','scenes']};
-const qaSchemaFor=points=>({type:'object',properties:{checks:{type:'object',properties:Object.fromEntries(points.map(k=>[k,{type:'string',enum:['ok','weak','fail']}])),required:points},pass:{type:'boolean'},score:{type:'integer'},notes:{type:'array',items:{type:'string'}}},required:['checks','pass','score','notes'],propertyOrdering:['checks','notes','pass','score']});
+// 29 Dec 2026: story checks also give a one-sentence proof for the key points, written before the verdicts.
+const qaSchemaFor=(points,proof=[])=>({type:'object',properties:{...(proof.length?{proof:{type:'object',properties:Object.fromEntries(proof.map(k=>[k,{type:'string'}])),required:proof}}:{}),checks:{type:'object',properties:Object.fromEntries(points.map(k=>[k,{type:'string',enum:['ok','weak','fail']}])),required:points},pass:{type:'boolean'},score:{type:'integer'},notes:{type:'array',items:{type:'string'}}},required:[...(proof.length?['proof']:[]),'checks','pass','score','notes'],propertyOrdering:[...(proof.length?['proof']:[]),'checks','notes','pass','score']});
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 function statusCode(e){return Number(e?.status||e?.code||e?.response?.status||e?.error?.code||0);}
 function isDailyQuotaExceeded(e){
@@ -45,9 +46,11 @@ export class GeminiProvider {
     // Do not send an empty/generic responseSchema to Gemini. JSON mode alone is
     // more reliable for the heterogeneous 11-skill outputs.
     responseSchema = undefined;
-    outputTokens = Math.max(2600, skillTokenBudget(label));
+    outputTokens = Math.max(2600, skillTokenBudget(label), /plan review/i.test(label) ? 8000 : 0);
   } else {
     responseSchema = schemaOrInput;
+    // A caller's own limit (e.g. 8000 for the quality check, which thinks hard) is used when bigger.
+    if (Number(maxOutputTokens) > outputTokens) outputTokens = Number(maxOutputTokens);
   }
   const started=Date.now();
   const attempts=skillCall ? Math.min(2, Number(env.geminiMaxRetries||1)+1) : Number(env.geminiMaxRetries||4)+1;
@@ -58,7 +61,7 @@ export class GeminiProvider {
    try{
     console.log(`[Gemini] ${label} attempt ${attempt}/${attempts} (timeout ${Math.round(requestTimeoutMs/1000)}s).`);
     aiProgress(`Waiting for Gemini (${this.model}) — ${label}${attempt>1?`, attempt ${attempt}/${attempts}`:''}; this can take up to ${Math.round(requestTimeoutMs/60000*10)/10} min.`,{provider:'gemini',label,attempt,attempts});
-    const config={responseMimeType:'application/json',maxOutputTokens:outputTokens,temperature:this.temperature,thinkingConfig:{thinkingLevel:'low'},abortSignal:deadline.signal,httpOptions:{timeout:requestTimeoutMs+5000}};
+    const config={responseMimeType:'application/json',maxOutputTokens:outputTokens,temperature:this.temperature,thinkingConfig:{thinkingLevel:/quality check|plan review/i.test(label)?'high':'low'},abortSignal:deadline.signal,httpOptions:{timeout:requestTimeoutMs+5000}};
     // Gemini 3.x does not support candidateCount; only add a schema when one is real.
     if(responseSchema) config.responseSchema=responseSchema;
     const response=await this.ai.models.generateContent({model:this.model,contents:requestPrompt,config});
@@ -96,7 +99,7 @@ export class GeminiProvider {
  async checkImageMatch(jpeg,instruction,brief){
   const deadline=createRequestDeadline(60000,'picture check');
   try{
-   const response=await this.ai.models.generateContent({model:this.model,contents:[{role:'user',parts:[{text:`${instruction}\n\nSCENE:\n${brief}`},{inlineData:{mimeType:'image/jpeg',data:Buffer.from(jpeg).toString('base64')}}]}],config:{responseMimeType:'application/json',maxOutputTokens:300,temperature:0,thinkingConfig:{thinkingLevel:'low'},abortSignal:deadline.signal}});
+   const response=await this.ai.models.generateContent({model:this.model,contents:[{role:'user',parts:[{text:`${instruction}\n\nSCENE:\n${brief}`},{inlineData:{mimeType:'image/jpeg',data:Buffer.from(jpeg).toString('base64')}}]}],config:{responseMimeType:'application/json',maxOutputTokens:1500,temperature:0,thinkingConfig:{thinkingLevel:'low'},abortSignal:deadline.signal}});
    recordTokens({provider:'Gemini',model:this.model,label:'Gemini picture check',raw:response});
    return parseJson(response?.text||'','picture check');
   }catch(e){
@@ -107,7 +110,7 @@ export class GeminiProvider {
  async qualityCheck({story,series,channelProfile={},focus=''}){
   const pack=qaPack(channelProfile);
   const prompt=`Review this YouTube video script against its channel profile. Evaluate niche relevance, audience suitability, factual reliability where applicable, originality, clarity, structure, narration and production readiness. Do not assume children's content unless safetyMode is kids-and-family. Profile: ${JSON.stringify(channelProfile)}. Creator rules: ${(series?.rules||[]).join('; ')}. Story: ${JSON.stringify(story)}. Flag unsupported claims, unsafe instructions, misleading claims, copied material or audience mismatch. ${pack.checklist}${focus?` EXTRA CHECK: ${focus}`:''} Return only JSON matching the schema.`;
-  return applyQaChecks(await this.generateJson(`${prompt} ${pack.answerRule}`,qaSchemaFor(pack.points),'quality check',2500),pack);
+  return applyQaChecks(await this.generateJson(`${prompt} ${pack.answerRule}`,qaSchemaFor(pack.points,pack.proofPoints||[]),'quality check',8000),pack);
  }
  async testConnection(){const r=await this.ai.models.generateContent({model:this.model,contents:'Return only JSON: {"ok":true}.',config:{responseMimeType:'application/json',thinkingConfig:{thinkingLevel:'low'},maxOutputTokens:50}});return parseJson(r?.text||'','connection test');}
 }

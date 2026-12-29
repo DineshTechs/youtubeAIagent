@@ -82,6 +82,9 @@ export function outputCap(baseUrl, label, maxOutputTokens) {
   // YouTube Skills (29 Dec 2026): long answers (5 hooks + a full script, packages) keep
   // their own bigger limits even when the Settings limit is lower.
   max = Math.max(max, skillTokenBudget(label));
+  // DeepSeek (29 Dec 2026) spent all 6000 tokens thinking about a script and wrote nothing,
+  // so the script was asked for again: its scripts get room for thinking and the answer.
+  if (/deepseek\.com/i.test(baseUrl) && /story generation/i.test(label) && !/text mode/i.test(label)) max = Math.max(max, Number(process.env.DEEPSEEK_STORY_MAX_TOKENS) || 12000);
   if (/sarvam\.ai/i.test(baseUrl)) max = Math.min(max, Number(process.env.SARVAM_MAX_TOKENS) || 4096);
   return max;
 }
@@ -89,7 +92,7 @@ export function outputCap(baseUrl, label, maxOutputTokens) {
 // scripts, off for everything else and for a retry after a cut-off script (thinking = null).
 // DeepSeek (26 Dec 2026) thinks at "high" effort unless told otherwise.
 // The quality check thinks harder than the writer (28 Dec 2026): it has to catch the writer's mistakes.
-const QA_MAX_TOKENS = Number(process.env.QA_MAX_TOKENS) || 3000;
+const QA_MAX_TOKENS = Number(process.env.QA_MAX_TOKENS) || 5000; // 19 points + proofs (29 Dec 2026)
 const isQa = label => /quality check/i.test(label);
 function thinkingFields(baseUrl, label, thinking, model = '') {
   // gpt-oss on Groq / Cerebras: reasoning effort high for the check (others keep their default).
@@ -327,8 +330,10 @@ export function storyFromAnswer(answer) {
 }
 
 // Model that can look at pictures, per provider: <NAME>_VISION_MODEL in .env (e.g.
-// GROQ_VISION_MODEL), "off" to turn it off. Groq and Mistral have a default.
-const VISION_DEFAULTS = {GROQ: 'meta-llama/llama-4-scout-17b-16e-instruct', MISTRAL: 'mistral-small-latest'};
+// GROQ_VISION_MODEL), "off" to turn it off. Mistral has a default. Groq shut down its last
+// picture model (llama-4-scout) on 17 Jul 2026 and has none now, so Groq is skipped for
+// picture checks unless GROQ_VISION_MODEL names a new one (29 Dec 2026).
+const VISION_DEFAULTS = {MISTRAL: 'mistral-small-latest'};
 export function visionModelFor(name, environment = process.env) {
   const key = String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   const set = String(environment[`${key}_VISION_MODEL`] ?? '').trim();

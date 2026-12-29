@@ -22,19 +22,19 @@ export function sceneRule(maxSeconds = 60, {planned = false, facts = false} = {}
 
 // 26 Dec 2026: a script came out as short notes ("वेतन ₹35,000.", "दूसरा दिन, भाई का नंबर भी
 // अनुत्तरित रहा.") – complete, but nothing explained. Every script AI gets this rule.
-export const NARRATION_RULE = 'Narrate like a storyteller talking to one viewer, never like notes: every scene is one or two complete spoken sentences joined with natural connecting words (in Hindi: क्योंकि, फिर, तभी, लेकिन, इसलिए), and it explains what happened, why it matters and how the person felt. Never write bare fragments such as a number on its own or a list of facts. Use everyday spoken words, the way people talk at home (in Hindi: "आधी से ज़्यादा बचत", not "बचत का अधिकांश हिस्सा"), and use at most two numbers in the whole script, rounded and easy to follow by ear';
+export const NARRATION_RULE = 'Narrate like a storyteller talking to one viewer, never like notes: every scene is one or two complete spoken sentences joined with natural connecting words (in Hindi: क्योंकि, फिर, तभी, लेकिन, इसलिए), and it explains what happened, why it matters and how the person felt. Never write bare fragments such as a number on its own or a list of facts. Use everyday spoken words, the way people talk at home (in Hindi: "आधी से ज़्यादा बचत", not "बचत का अधिकांश हिस्सा"), and use at most two numbers in the whole script, rounded and easy to follow by ear. Tell the whole story in ONE voice: a narrator in the past tense from start to end; what a person says goes in as their words (in Hindi: रवि ने कहा, "..."), never a sudden switch to "रवि कहता है" or to a different speaker';
 
 // 27 Dec 2026: scripts kept failing the quality check on points the script AI was never
 // told about (no one-sentence truth, the hook said again). Now it is told up front.
 // The user's rule (27 Dec 2026): the hook may come back at the END as the moral of the story;
 // what is wrong is saying it (or any line) again back-to-back.
-export const STORY_MUSTS = 'say the hook at the start of scene 1 and never repeat or reword it right after it (not in the next sentence or the next scene); bringing the hook back at the end as the moral of the story is good and allowed; state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; never say the same line or idea twice in a row';
+export const STORY_MUSTS = 'say the hook at the start of scene 1 and never repeat or reword it right after it (not in the next sentence or the next scene); bringing the hook back at the end as the moral of the story is good and allowed; state the core truth or lesson plainly in exactly one sentence; end with a practical takeaway for the viewer; when the hook comes back at the end, it is a sharp callback that lands the truth (the same words, now with their full meaning), never a generic line like "इसी ने सब कुछ बदल दिया"; tell ONE lesson: a contrast person, if any, proves that same lesson, never a different one; never say the same line or idea twice in a row';
 
 // 27 Dec 2026: stories jumped from what happened straight to the moral, with no explanation.
 // Every script now follows this shape, with a scene that explains WHY.
-export const STORY_SHAPE = 'tell it in this order: (1) the hook, which makes the viewer curious about what happened; (2) who the person is and their situation, with concrete details (a name, a place, the exact words someone said); (3) what happens and the turning point, CAUSED by the choice, habit or mistake the lesson is about (or shown against someone who chose differently), never by bad luck the person could not control; (4) WHY it happens: one or two scenes that explain the human reason behind it (what people feel, fear or want, and why they act that way), so the viewer understands, not just hears; (5) what it cost them or what changed in the end, in one short scene; (6) the harsh truth in one plain sentence that clearly follows from what happened; (7) what the viewer should do about it, where the hook may come back as the moral';
+export const STORY_SHAPE = 'tell it in this order: (1) the hook, which makes the viewer curious about what happened; (2) who the person is and their situation, with concrete details (a name, a place, the exact words someone said); (3) what happens and the turning point, CAUSED by the choice, habit or mistake the lesson is about (or shown against someone who chose differently), never by bad luck the person could not control; SHOW the exact moment the mistake turns into the loss as a small scene (what someone did or said, in their words), not a summary like "कुछ महीने बाद सब बदल गया", so the viewer sees that the mistake caused it; (4) WHY it happens: one or two scenes that explain the human reason behind it (what people feel, fear or want, and why they act that way), so the viewer understands, not just hears; (5) what it cost them or what changed in the end, in one short scene, with ONE specific painful detail that makes it sting (something they saw, heard or found, e.g. the friend\'s new bike in a photo); (6) the harsh truth in one plain sentence that clearly follows from what happened; (7) what the viewer should do about it, where the hook may come back as the moral';
 
-export const HOOK_RULE = 'a single hook of 3-9 spoken words (under 10 words, one sentence) that can be said within 3 seconds and makes the viewer want to know what happened: a surprising fact, a contradiction or an open question that the story then answers, never a vague slogan or the moral itself';
+export const HOOK_RULE = 'a single hook of 3-9 spoken words (under 10 words, one sentence) that can be said within 3 seconds and makes the viewer want to know what happened: a surprising fact, a contradiction or an open question that the story then answers, never a vague slogan or the moral itself; it must NOT give away how the story ends (not "...और दोस्ती खत्म हो गई"): hide the outcome so the viewer stays to find out';
 
 // Added to every quality check prompt.
 export function storyChecklist() {
@@ -52,9 +52,15 @@ export function storyChecklist() {
     + '(k) the narration uses everyday spoken words, not formal written ones, and at most two numbers in the whole script; '
     + '(l) before the lesson, the story shows what it cost the person or what changed in the end. '
     + '(m) everything is CONSISTENT and believable: a person who dies or leaves never appears alive or present later, and the ending never has anyone do something with a person the story has lost; who owns a phone, a message or money stays the same; the hook\'s promise is answered by the story (a hook about the father is a story about the father); medical, legal and money details are realistic. (m) fails if any of this is broken; '
-    + 'If (j), (k) or (l) is weak, write a note naming the scene and a better wording, but they alone do not fail the script. '
+    + '(n) the hook does NOT give away the ending: a viewer who hears only the hook must not already know the outcome (e.g. "50 हज़ार मांगे, और दोस्ती खत्म हो गई" tells the ending and fails); (n) fails if it does; '
+    + '(o) ONE lesson: a contrast person, if any, proves the SAME lesson as the moral (a contrast that teaches something else, such as "don\'t lend" when the moral is "lend with written terms", fails); and every person is introduced before they act; (o) fails if the story teaches two different lessons; '
+    + '(p) the story SHOWS the moment the mistake causes the loss, as a scene with an action or words said; a jump like "some months later he stopped answering" with nothing that links it to the mistake fails (p): ask yourself "would the loss still happen if the person had not made the mistake?" and if the story does not show that it would not, (p) fails; '
+    + '(q) one specific, painful detail makes the consequence sting (something seen, heard or found, or a line of dialogue); '
+    + '(r) the whole story is told in one voice and tense (no sudden switch such as "रवि कहता है" after a past-tense narrator); '
+    + '(s) the last line is a sharp callback that lands the truth, not a generic line such as "इसी ने सब कुछ बदल दिया". '
+    + 'If (j), (k), (l), (q), (r) or (s) is weak, write a note naming the scene and a better wording, but they alone do not fail the script. '
     + 'Score honestly: give 100 only when there are no notes at all; take off about 5 points for each note. '
-    + 'Set "pass" to false if (b), (d), (e), (f), (g), (i) or (m) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
+    + 'Set "pass" to false if (b), (d), (e), (f), (g), (i), (m), (n), (o) or (p) fails, or if both (a) and (c) fail, and name each failed point in "notes". '
     + 'Also set "pass" to false for clear grammar or wrong-word mistakes in the narration language, and quote them in "notes". '
     + QA_PASS_RULE;
 }
@@ -66,10 +72,14 @@ export const QA_PASS_RULE = 'PASS RULE: set "pass" to false ONLY for the failure
 // 28 Dec 2026: the check gave 100 with no notes to a script whose mother dies in scene 6 and
 // is visited every Sunday in scene 8 (its whole answer was 131 tokens). Now it must give a
 // verdict on every point FIRST, and the app works out pass and score from those verdicts.
-export const QA_POINTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm'];
-export const QA_FAIL_POINTS = ['b', 'd', 'e', 'f', 'g', 'i', 'm'];
-export const QA_JSON = '{"checks":{"a":"ok","b":"ok","c":"ok","d":"ok","e":"ok","f":"ok","g":"ok","h":"ok","i":"ok","j":"ok","k":"ok","l":"ok","m":"ok"},"pass":true,"score":0,"notes":["scene N: the problem → a better wording"]}';
-export const QA_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and decide each point (a)-(m) one by one; in "checks" write "ok", "weak" or "fail" for every point (use "ok" for a point that does not apply). Only then set "pass" and "score". Every "weak" or "fail" needs a note that names the scene, the exact problem and a better wording. Grammar or wrong-word mistakes go in "notes" and count as a fail of (g). ';
+// 29 Dec 2026: a script with a hook that told the ending, a contrast that taught a different
+// lesson and no scene linking the mistake to the loss scored 100 (138 tokens of answer).
+// Points (n)-(s) and a short "proof" for the key points were added.
+export const QA_POINTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's'];
+export const QA_FAIL_POINTS = ['b', 'd', 'e', 'f', 'g', 'i', 'm', 'n', 'o', 'p'];
+export const QA_PROOF_POINTS = ['i', 'n', 'o', 'p'];
+export const QA_JSON = '{"checks":{"a":"ok","b":"ok","c":"ok","d":"ok","e":"ok","f":"ok","g":"ok","h":"ok","i":"ok","j":"ok","k":"ok","l":"ok","m":"ok","n":"ok","o":"ok","p":"ok","q":"ok","r":"ok","s":"ok"},"proof":{"i":"…","n":"…","o":"…","p":"…"},"pass":true,"score":0,"notes":["scene N: the problem → a better wording"]}';
+export const QA_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and decide each point (a)-(s) one by one; in "proof" write one short sentence for each of (i), (n), (o) and (p) that quotes or names the scene your verdict rests on (for (n): what a viewer knows after hearing only the hook; for (p): the scene that shows the mistake causing the loss, or "none"); in "checks" write "ok", "weak" or "fail" for every point (use "ok" for a point that does not apply). Only then set "pass" and "score". Every "weak" or "fail" needs a note that names the scene, the exact problem and a better wording. Grammar or wrong-word mistakes go in "notes" and count as a fail of (g). ';
 const VERDICT = v => { const s = String(v || '').toLowerCase(); return /fail|no\b|false/.test(s) ? 'fail' : /weak|partial|minor/.test(s) ? 'weak' : 'ok'; };
 // pass/score from the per-point verdicts: the AI cannot pass a script it marked as failing.
 // Answers without "checks" (an older or different AI) are left as they are.
@@ -77,6 +87,9 @@ export function applyQaChecks(qa, {points = QA_POINTS, failPoints = QA_FAIL_POIN
   if (!qa || typeof qa !== 'object' || !qa.checks || typeof qa.checks !== 'object') return qa;
   const checks = {};
   for (const k of points) checks[k] = VERDICT(qa.checks[k] ?? qa.checks[k.toUpperCase()] ?? qa.checks[`(${k})`]);
+  // The proof for (p) says no scene shows the mistake causing the loss: that is a fail, whatever the verdict said.
+  const proofP = String(qa.proof?.p ?? '').trim();
+  if (points.includes('p') && /^(none|no scene|no\b|nothing|n\/a|कोई नहीं)/i.test(proofP)) checks.p = 'fail';
   const failed = failPoints.filter(k => checks[k] === 'fail');
   const fails = points.filter(k => checks[k] === 'fail').length, weak = points.filter(k => checks[k] === 'weak').length;
   const notes = (Array.isArray(qa.notes) ? qa.notes : []).map(n => String(n || '').trim()).filter(Boolean);
@@ -113,7 +126,7 @@ export const FACT_ANSWER_RULE = 'HOW TO ANSWER: first read the whole script and 
 export function qaPack(profile) {
   return isFactProfile(profile)
     ? {checklist: factChecklist(), answerRule: FACT_ANSWER_RULE, json: FACT_QA_JSON, points: FACT_POINTS, failPoints: FACT_FAIL_POINTS}
-    : {checklist: storyChecklist(), answerRule: QA_ANSWER_RULE, json: QA_JSON, points: QA_POINTS, failPoints: QA_FAIL_POINTS};
+    : {checklist: storyChecklist(), answerRule: QA_ANSWER_RULE, json: QA_JSON, points: QA_POINTS, failPoints: QA_FAIL_POINTS, proofPoints: QA_PROOF_POINTS};
 }
 // The fact check in plain words, for the Fact Videos tab (28 Dec 2026). Same points as factChecklist().
 export const FACT_CHECK_LABELS = [

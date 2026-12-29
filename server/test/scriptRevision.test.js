@@ -66,8 +66,8 @@ import {storyChecklist as sc2, STORY_SHAPE as SS2, NARRATION_RULE as NR2, HOOK_R
 test('28 Dec: the story must prove its lesson, hook must make viewers curious, few numbers, a consequence', () => {
   const c = sc2();
   assert.match(c, /\(i\) the lesson FOLLOWS FROM THE STORY/);
-  assert.match(c, /Set "pass" to false if \(b\), \(d\), \(e\), \(f\), \(g\), \(i\) or \(m\) fails/);
-  assert.match(c, /\(j\), \(k\) or \(l\) is weak, write a note/);
+  assert.match(c, /Set "pass" to false if \(b\), \(d\), \(e\), \(f\), \(g\), \(i\), \(m\), \(n\), \(o\) or \(p\) fails/);
+  assert.match(c, /\(j\), \(k\), \(l\), \(q\), \(r\) or \(s\) is weak, write a note/);
   assert.match(c, /give 100 only when there are no notes/);
   assert.match(SS2, /CAUSED by the choice, habit or mistake the lesson is about/);
   assert.match(SS2, /\(5\) what it cost them/);

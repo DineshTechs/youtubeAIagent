@@ -39,11 +39,11 @@ test('DeepSeek: short thinking for scripts, thinking off for other calls and for
   assert.equal(result.scenes.length, 1);
   assert.deepEqual(bodies[0].thinking, {type: 'enabled'});
   assert.equal(bodies[0].reasoning_effort, 'low');
-  assert.equal(bodies[0].max_tokens, 6000);
+  assert.equal(bodies[0].max_tokens, 12000);
   assert.deepEqual(bodies[1].thinking, {type: 'disabled'});
   // 28 Dec 2026: the quality check thinks too (it has to catch the writer's mistakes).
   assert.deepEqual(bodies[2].thinking, {type: 'enabled'});
-  assert.equal(bodies[2].max_tokens, 3000);
+  assert.equal(bodies[2].max_tokens, 5000);
 });
 
 test('Groq at its per-minute limit: waits as long as it says, then succeeds', async () => {
@@ -83,15 +83,15 @@ test('28 Dec: Groq gpt-oss checks scripts with high reasoning, answers every poi
   const answer = JSON.stringify({checks: {a: 'ok', b: 'ok', c: 'ok', d: 'ok', e: 'ok', f: 'ok', g: 'ok', h: 'weak', i: 'fail', j: 'ok', k: 'ok', l: 'ok', m: 'fail'}, pass: true, score: 100, notes: ['scene 8: the mother died in scene 6 but Arjun visits माँ‑बाप every Sunday']});
   const {result, bodies} = await run([ok(answer)], () => groq().qualityCheck({story: {scenes: [{sceneNumber: 1, narration: 'x'}]}, series: {}}));
   assert.equal(bodies[0].reasoning_effort, 'high');
-  assert.equal(bodies[0].max_tokens, 3000);
+  assert.equal(bodies[0].max_tokens, 5000);
   const prompt = bodies[0].messages[1].content;
-  assert.match(prompt, /decide each point \(a\)-\(m\) one by one/);
+  assert.match(prompt, /decide each point \(a\)-\(s\) one by one/);
   assert.match(prompt, /"checks":\{"a":"ok"/);
   assert.doesNotMatch(prompt, /"score":100/, 'no example score to copy');
   assert.equal(result.pass, false, 'marked (i) and (m) as failed');
   assert.equal(result.score, 65, '100 - 2x15 - 5');
   assert.match(qaList(), /\(m\) everything is CONSISTENT/);
-  assert.match(qaList(), /\(g\), \(i\) or \(m\) fails/);
+  assert.match(qaList(), /\(i\), \(m\), \(n\), \(o\) or \(p\) fails/);
   assert.match(QA_JSON, /"m":"ok"/);
 });
 

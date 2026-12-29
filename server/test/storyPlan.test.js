@@ -10,7 +10,7 @@ import {EVENTS} from '../src/services/telegram/telegramFormat.js';
 
 const good = () => ({title: 'हाँ की कीमत', hook: 'दफ़्तर का सबसे अच्छा आदमी, घर का सबसे बुरा पिता', hookQuestion: 'How can the nicest man at work be a bad father?',
   characters: [{name: 'Suresh', role: 'clerk', fate: 'alive', untilScene: 9}, {name: 'Vikas', role: 'colleague', fate: 'alive'}, {name: 'Pinky', role: 'daughter', fate: 'alive'}],
-  mistake: 'never says no out of fear', contrast: 'Vikas says no politely', consequence: 'misses daughter\'s show, loses promotion', lesson: 'Who says yes to everyone says no to family', viewerAction: 'say one kind no each day', numbers: [],
+  mistake: 'never says no out of fear', breakMoment: 'boss calls on the show night; he says yes in front of his daughter', sting: 'the empty front-row seat in the photo', contrast: 'Vikas says no politely', consequence: 'misses daughter\'s show, loses promotion', lesson: 'Who says yes to everyone says no to family', viewerAction: 'say one kind no each day', numbers: [],
   beats: [['hook', []], ['setup', ['Suresh']], ['cause', ['Suresh']], ['contrast', ['Vikas']], ['turn', ['Suresh', 'Pinky']], ['why', ['Suresh']], ['consequence', ['Suresh', 'Vikas']], ['truth', []], ['action', []]].map(([purpose, present], i) => ({scene: i + 1, purpose, event: `event ${i + 1}`, present}))});
 
 test('the plan instruction asks for two plans with fates, a causing mistake, beats and few numbers', () => {
@@ -86,4 +86,41 @@ test('29 Dec: the quality check can have its own order, separate from writing', 
   await chain.generateJson('x', {}, 'story generation');
   assert.equal(chain.lastUsed, 'groq', 'the writer is the writing order');
   assert.equal((await chain.reviewer().qualityCheck({})).by, 'deepseek', 'the check uses its own list');
+});
+
+import {storyChecklist as checklist29, HOOK_RULE as HOOK29, STORY_SHAPE as SHAPE29, NARRATION_RULE as NARR29, STORY_MUSTS as MUSTS29, applyQaChecks as apply29, qaPack as pack29} from '../src/utils/storyCraft.js';
+import {planProblems as problems29, planDirective as directive29, normalizePlan as norm29} from '../src/utils/storyPlan.js';
+test('29 Dec: hook hides the ending, the break moment is shown, one lesson, a sting, one voice, a sharp last line', () => {
+  assert.match(HOOK29, /must NOT give away how the story ends/);
+  assert.match(SHAPE29, /SHOW the exact moment the mistake turns into the loss/);
+  assert.match(SHAPE29, /ONE specific painful detail/);
+  assert.match(NARR29, /ONE voice/);
+  assert.match(MUSTS29, /sharp callback/);
+  assert.match(MUSTS29, /ONE lesson/);
+  const c = checklist29();
+  for (const k of ['n', 'o', 'p', 'q', 'r', 's']) assert.ok(c.includes(`(${k})`), k);
+  const pack = pack29({});
+  assert.deepEqual(pack.proofPoints, ['i', 'n', 'o', 'p']);
+  assert.match(pack.json, /"proof":/);
+  // A hook that tells the ending fails, even with a 100 from the AI.
+  const ok = Object.fromEntries(pack.points.map(k => [k, 'ok']));
+  const r = apply29({checks: {...ok, n: 'fail'}, pass: true, score: 100, notes: []}, pack);
+  assert.equal(r.pass, false);
+  // "none" as proof for (p) fails (p) whatever the verdict said.
+  const r2 = apply29({checks: ok, proof: {p: 'none'}, pass: true, score: 100, notes: []}, pack);
+  assert.equal(r2.checks.p, 'fail'); assert.equal(r2.pass, false);
+  // The plan carries the break moment and the sting to the writer.
+  const plan = norm29({hook: 'h', hookQuestion: 'q', mistake: 'm', breakMoment: 'he hints about the money, Mohan goes quiet', consequence: 'c', sting: 'new bike in a photo', lesson: 'l', beats: [{scene: 1, purpose: 'hook', event: 'e'}]});
+  assert.ok(!problems29(plan).some(p => /breakMoment|sting/.test(p)));
+  assert.match(directive29(plan), /Show this moment as a scene.*he hints about the money/);
+  assert.match(directive29(plan), /Painful detail to include: new bike in a photo/);
+});
+
+test('29 Dec: bigger room for DeepSeek scripts and Gemini checks; Groq has no picture model now', async () => {
+  const {outputCap, visionModelFor} = await import('../src/services/ai/openAICompatibleProvider.js');
+  assert.equal(outputCap('https://api.deepseek.com', 'DeepSeek story generation', 2600), 12000);
+  assert.equal(outputCap('https://api.deepseek.com', 'DeepSeek story generation text mode', 2600), 6000);
+  assert.equal(outputCap('https://api.groq.com/openai/v1', 'Groq story generation', 2600), 6000);
+  assert.equal(visionModelFor('Groq', {}), '');
+  assert.equal(visionModelFor('Groq', {GROQ_VISION_MODEL: 'some/new-vision'}), 'some/new-vision');
 });
