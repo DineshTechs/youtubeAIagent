@@ -32,7 +32,7 @@ export function unusableAnswer(method, out) {
 }
 
 // A provider object that forwards every method call through the chain.
-export function createFallbackProvider(entries, {progress = aiProgress, reviewerFirst = null} = {}) {
+export function createFallbackProvider(entries, {progress = aiProgress, reviewerFirst = null, reviewerEntries = null} = {}) {
   if (!entries.length) throw new Error('No script AI provider has an API key. Add one in Settings → AI providers.');
   const cache = new Map();
   let lastUsed = null; // the provider that answered the last call (28 Dec 2026: the reviewer is a different one)
@@ -70,7 +70,7 @@ export function createFallbackProvider(entries, {progress = aiProgress, reviewer
       if (prop === 'lastUsed') return lastUsed;
       // A chain that tries every OTHER provider first and the writer last, so a different AI
       // checks the writer's work when one is available (28 Dec 2026).
-      if (prop === 'reviewer') return (writerId = lastUsed) => reviewerChain(entries, writerId, {progress}, reviewerFirst);
+      if (prop === 'reviewer') return (writerId = lastUsed) => reviewerEntries?.length ? createFallbackProvider(reviewerEntries, {progress}) : reviewerChain(entries, writerId, {progress}, reviewerFirst);
       return (...args) => call(prop, args);
     },
     has: () => true

@@ -197,11 +197,45 @@ export async function getActiveProvider() {
   const entry = id => ({ id, name: meta[id].name, make: () => makeTextProvider(id, settings) });
   // A chosen reviewer (even one not in the order, e.g. paid DeepSeek) checks first, if it has a key.
   const rv = String(settings.text?.reviewer || 'auto');
-  const reviewerFirst = rv !== 'auto' && meta[rv]?.configured ? entry(rv) : null;
+  // Separate quality-check order (29 Dec 2026): the check uses its own list, top to bottom.
+  const review = reviewPriorityOf(settings);
+  if (review.mode === 'custom') {
+    const usable = review.order.filter(id => meta[id]?.configured);
+    const list = review.fallbackEnabled ? usable : usable.slice(0, 1);
+    if (list.length) return createFallbackProvider(chain.map(entry), { reviewerEntries: list.map(entry) });
+  }
+  const reviewerFirst = rv !== 'auto' && rv !== 'custom' && meta[rv]?.configured ? entry(rv) : null;
   return createFallbackProvider(chain.map(entry), { reviewerFirst });
 }
 
 // Saves the priority order (enabled providers, first = main) and whether to fall back.
+// The quality check's own order. 'auto' = another AI from the writing order checks first.
+// An older single reviewer choice (a provider id) counts as a custom order of one.
+export function reviewPriorityOf(settings) {
+  const t = settings?.text || {};
+  const saved = (t.reviewOrder || []).filter(p => PROVIDERS.includes(p));
+  const rv = String(t.reviewer || 'auto');
+  if (rv === 'custom') return { mode: 'custom', order: saved, fallbackEnabled: t.reviewFallback !== false };
+  if (rv !== 'auto' && PROVIDERS.includes(rv)) return { mode: 'custom', order: [rv, ...saved.filter(p => p !== rv)], fallbackEnabled: t.reviewFallback !== false };
+  return { mode: 'auto', order: saved, fallbackEnabled: t.reviewFallback !== false };
+}
+export async function setReviewPriority({ mode, order, fallbackEnabled } = {}) {
+  const set = {};
+  if (mode !== undefined) { if (!['auto', 'custom'].includes(mode)) throw Object.assign(new Error('Unknown quality-check mode.'), { status: 400 }); set['text.reviewer'] = mode; }
+  if (Array.isArray(order)) {
+    const clean = order.map(String).filter((p, i, a) => PROVIDERS.includes(p) && p !== 'mock' && a.indexOf(p) === i);
+    set['text.reviewOrder'] = clean;
+  }
+  if (typeof fallbackEnabled === 'boolean') set['text.reviewFallback'] = fallbackEnabled;
+  // Switching to "my own order" with an empty list starts from the writing order.
+  if (mode === 'custom' && !Array.isArray(order)) {
+    const s = await getGlobalSettings();
+    if (!(s.text?.reviewOrder || []).length) set['text.reviewOrder'] = priorityOf(s).order.filter(p => p !== 'mock');
+  }
+  if (Object.keys(set).length) await AISettings.updateOne({ key: 'global' }, { $set: set }, { upsert: true });
+  return getAISettings();
+}
+
 export async function setTextPriority({ order, fallbackEnabled, reviewer } = {}) {
   const set = {};
   if (reviewer !== undefined) { const r = String(reviewer || 'auto'); if (r !== 'auto' && !PROVIDERS.includes(r)) throw Object.assign(new Error('Unknown script reviewer.'), { status: 400 }); set['text.reviewer'] = r; }
@@ -257,6 +291,7 @@ export async function getAISettings() {
     activeProvider: (({ order, fallbackEnabled, meta }) => chainFor({ order, fallbackEnabled, configured: p => meta[p]?.configured })[0])(priorityOf(settings)) || settings.activeProvider,
     providers: providerMeta(settings),
     textPriority: { ...(({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(priorityOf(settings)), reviewer: settings.text?.reviewer || 'auto' },
+    reviewPriority: reviewPriorityOf(settings),
     imagePriority: (({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(mediaPriorityOf(settings, 'image')),
     ttsPriority: (({ order, fallbackEnabled }) => ({ order, fallbackEnabled }))(mediaPriorityOf(settings, 'tts')),
     media,

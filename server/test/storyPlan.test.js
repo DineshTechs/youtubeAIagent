@@ -79,3 +79,11 @@ test('Telegram plan approval: message, buttons, wait time, switch', () => {
   assert.equal(planApprovalOn({telegram: {enabled: true, commandsEnabled: false, approvePlans: true, chats: [{chatId: 1}]}}), false);
   assert.ok(EVENTS.some(e => e.id === 'storyPlan'));
 });
+
+test('29 Dec: the quality check can have its own order, separate from writing', async () => {
+  const E = id => ({id, name: id, make: () => ({generateJson: async () => ({by: id}), qualityCheck: async () => ({pass: true, by: id})})});
+  const chain = createFallbackProvider([E('groq'), E('gemini')], {progress: () => {}, reviewerEntries: [E('deepseek'), E('groq')]});
+  await chain.generateJson('x', {}, 'story generation');
+  assert.equal(chain.lastUsed, 'groq', 'the writer is the writing order');
+  assert.equal((await chain.reviewer().qualityCheck({})).by, 'deepseek', 'the check uses its own list');
+});

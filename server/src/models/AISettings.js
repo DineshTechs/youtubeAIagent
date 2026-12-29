@@ -15,6 +15,9 @@ const schema = new mongoose.Schema({
     fallbackEnabled: { type: Boolean, default: true },
     // Which AI checks the writer's work (28 Dec 2026): 'auto' = another AI from the order, else a provider id.
     reviewer: { type: String, default: 'auto' },
+    // Its own order for the quality check (29 Dec 2026): used when reviewer is 'custom'.
+    reviewOrder: { type: [String], default: [] },
+    reviewFallback: { type: Boolean, default: true },
     temperature: { type: Number, default: 0.7, min: 0, max: 2 },
     maxOutputTokens: { type: Number, default: 2600, min: 100, max: 20000 }
   },

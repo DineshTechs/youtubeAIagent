@@ -914,6 +914,7 @@ function App(){
  const usableOrder=priorityOrder.filter(id=>providers?.[id]?.configured);
  const otherProviders=Object.keys(ai?.providers||{}).filter(id=>!priorityOrder.includes(id));
  async function saveMediaPriority(type,body){setAiBusy(true);setAiMsg('');try{const j=await apiJson('/ai/media-priority',json('PUT',{type,...body}),0);setAi(j);}catch(e){setAiMsg(/Cannot PUT|404/i.test(e.message)?'Restart the app to use the priority list (the backend is running the previous version).':e.message)}finally{setAiBusy(false)}}
+ async function saveReviewPriority(body){setAiBusy(true);setAiMsg('');try{const j=await apiJson('/ai/review-priority',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},0);setAi(j);setAiMsg('Quality-check AIs saved.');setAiSavedAt(new Date());}catch(e){setAiMsg(e.message);}finally{setAiBusy(false);}}
  async function saveTextPriority(body){setAiBusy(true);setAiMsg('');try{const j=await apiJson('/ai/text-priority',json('PUT',body),0);setAi(j);setAiMsg(body.reviewer!==undefined?'Script reviewer saved.':body.order?'Order saved.':(body.fallbackEnabled?'Backup providers switched on.':'Backup providers switched off — only the first provider is used.'));}catch(e){setAiMsg(/Cannot PUT|404/i.test(e.message)?'Restart the app to use the priority list (the backend is running the previous version).':e.message)}finally{setAiBusy(false)}}
  function moveProvider(id,dir){const o=[...priorityOrder];const i=o.indexOf(id),j=i+dir;if(i<0||j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];saveTextPriority({order:o});}
  function openTextKey(id){setProviderTab('script');setTextKeyProvider(id);setTimeout(()=>document.getElementById('text-keys')?.scrollIntoView({behavior:'smooth',block:'start'}),50);}
@@ -1217,7 +1218,18 @@ function App(){
         <Card eyebrow="SCRIPT AI" title="Order of providers" actions={<span className="muted small">Main: <b>{providers[ai.activeProvider]?.name||'—'}</b></span>}>
           <p className="muted small">Scripts, script checks, image planning, SEO and trending topics use these providers <b>from top to bottom</b>. Use ↑ ↓ to change the order.</p>
           <PriorityList kind="text" items={providers} order={priorityOrder} fallbackEnabled={ai.textPriority?.fallbackEnabled} busy={aiBusy} results={testResults} onSave={saveTextPriority} onTest={testAI} onEdit={id=>id==='mock'?null:openTextKey(id)} editLabel={(id,p)=>id==='mock'?'—':p.configured?'Key / model':'Set up key'} describe={(id,p)=>`${p.model||''} · ${p.freeTier?'🆓 free tier':'💳 paid'}`} fallbackText="If a provider fails (busy, out of quota, retired model, bad answer), automatically try the next one"/>
-          <Field label="Script reviewer" hint="Which AI checks the story plan and the script. A different AI than the writer catches more mistakes. Automatic uses another AI from your list (the writer only as the last resort)."><select value={ai.textPriority?.reviewer||'auto'} disabled={aiBusy} onChange={e=>saveTextPriority({reviewer:e.target.value})}><option value="auto">Automatic (another AI in the list)</option>{Object.entries(providers).filter(([id,p])=>id!=='mock'&&p.configured).map(([id,p])=><option key={id} value={id}>{p.name}{p.freeTier?'':' (paid)'}</option>)}</select></Field>
+
+        </Card>
+        <Card eyebrow="SCRIPT QUALITY CHECK" title="AIs that check the scripts" actions={<span className="muted small">{(ai.reviewPriority?.mode||'auto')==='custom'?<>First: <b>{providers[(ai.reviewPriority?.order||[]).find(id=>providers[id]?.configured)]?.name||'—'}</b></>:'Automatic'}</span>}>
+          <p className="muted small">Separate from script writing. These AIs check the story plan and every script (and every fix of it), and review fact-video scripts. A different AI than the writer catches more mistakes.</p>
+          <div className="row" role="radiogroup">
+            <label className="toggle"><input type="radio" name="reviewMode" checked={(ai.reviewPriority?.mode||'auto')==='auto'} disabled={aiBusy} onChange={()=>saveReviewPriority({mode:'auto'})}/><span>Automatic: another AI from the writing order checks first (the writer only as the last resort)</span></label>
+            <label className="toggle"><input type="radio" name="reviewMode" checked={ai.reviewPriority?.mode==='custom'} disabled={aiBusy} onChange={()=>saveReviewPriority({mode:'custom'})}/><span>My own order</span></label>
+          </div>
+          {ai.reviewPriority?.mode==='custom'&&<>
+            <PriorityList kind="review" items={Object.fromEntries(Object.entries(providers).filter(([id])=>id!=='mock'))} order={(ai.reviewPriority?.order||[]).filter(id=>id!=='mock')} fallbackEnabled={ai.reviewPriority?.fallbackEnabled} busy={aiBusy} results={testResults} onSave={b=>saveReviewPriority(b)} onTest={testAI} onEdit={id=>openTextKey(id)} editLabel={(id,p)=>p.configured?'Key / model':'Set up key'} describe={(id,p)=>`${p.model||''} · ${p.freeTier?'🆓 free tier':'💳 paid'}`} fallbackText="If the first one fails, try the next one in this list"/>
+            <p className="muted small">Each AI uses the model chosen in “API keys & models” below. Paid AIs (e.g. DeepSeek) are used here only if you put them in this list.</p>
+          </>}
         </Card>
         <Card eyebrow="SCRIPT AI" title="API keys & models">
           <div className="formSection flush" id="text-keys">

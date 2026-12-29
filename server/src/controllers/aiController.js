@@ -1,10 +1,11 @@
-import { getAISettings, setActiveProvider, testProvider, setMediaProvider, testMediaProvider, updateAIConfig, saveTextKey, listTextModels, setTextPriority, setMediaPriority, listKeys, saveKey, testSpeechToText } from '../services/ai/index.js';
+import { getAISettings, setActiveProvider, testProvider, setMediaProvider, testMediaProvider, updateAIConfig, saveTextKey, listTextModels, setTextPriority, setReviewPriority, setMediaPriority, listKeys, saveKey, testSpeechToText } from '../services/ai/index.js';
 import { saveTtsKeys, getTtsCredentials } from '../services/ai/ttsKeys.js';
 import { listVoices, FREE_TTS_PROVIDERS } from '../services/media/freeTts.js';
 import { mcpDescribe } from '../services/media/mcpTts.js';
 // Keys for Azure / Google / ElevenLabs narration (write-only; stored encrypted).
 export async function updateTextKey(req, res) { try { const b = req.body || {}; res.json(await saveTextKey(String(b.provider || ''), { key: b.key, clear: b.clear === true, accountId: b.accountId, baseUrl: b.baseUrl })); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } }
 export async function textModels(req, res) { try { res.json(await listTextModels(req.params.provider)); } catch (e) { res.status(e.status && e.status < 500 ? 400 : 502).json({ error: e.message }); } }
+export async function updateReviewPriority(req, res) { try { res.json(await setReviewPriority({ mode: req.body?.mode, order: req.body?.order, fallbackEnabled: req.body?.fallbackEnabled })); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } }
 export async function updateTextPriority(req, res) { try { res.json(await setTextPriority({ order: req.body?.order, fallbackEnabled: req.body?.fallbackEnabled, reviewer: req.body?.reviewer })); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } }
 export async function updateMediaPriority(req, res) { try { res.json(await setMediaPriority(String(req.body?.type || ''), { order: req.body?.order, fallbackEnabled: req.body?.fallbackEnabled })); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } }
 export async function updateTtsKeys(req, res) { try { await saveTtsKeys(req.body || {}); res.json(await getAISettings()); } catch (e) { res.status(e.status || 400).json({ error: e.message }); } }
