@@ -565,3 +565,20 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .factCheckBox{margin:10px 0;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
 .factCheckList{list-style:none;padding:0;margin:6px 0;display:grid;gap:6px;font-size:13.5px}
 .factCheckList .pill{min-width:44px;text-align:center;display:inline-block}
+
+/* AI Usage tab (29 Dec 2026) */
+.usageTab{display:grid;gap:16px}
+.usageExplain{display:grid;gap:6px;margin-top:10px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;color:var(--muted)}
+.usageExplain b{color:var(--text)}
+.usageMeter{height:12px;background:var(--surface3);border-radius:99px;overflow:hidden;margin:8px 0}
+.usageMeterFill{height:100%;background:#3ecf8e}.usageMeterFill.warn{background:#f5a524}.usageMeterFill.over{background:var(--accent)}
+.usageDays{display:grid;gap:6px}
+.usageDay{display:grid;grid-template-columns:110px minmax(120px,1fr) auto;gap:10px;align-items:center}
+.usageDayLabel{font-size:13px;color:var(--muted)}
+.usageBars{display:grid;gap:3px}.usageBars i{display:block;height:7px;border-radius:4px;min-width:2px}
+.usageBars i.tok,.legend.tok{background:#4ea1ff}.usageBars i.neu,.legend.neu{background:#f5a524}
+.legend{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:middle}
+.usageTable{width:100%;border-collapse:collapse;font-size:13px}
+.usageTable th,.usageTable td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+.usageTable td:not(:first-child),.usageTable th:not(:first-child){white-space:nowrap}
+@media (max-width:700px){.usageDay{grid-template-columns:1fr}}
