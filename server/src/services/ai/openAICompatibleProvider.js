@@ -1,3 +1,4 @@
+import { skillTokenBudget } from '../../utils/skillTokens.js';
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress, untilStopped} from './aiEvents.js';
@@ -73,11 +74,14 @@ export function _setSleep(fn) { sleep = fn; }
 // max_tokens, so a script with a small cap was cut off after the title. Scripts get room
 // (up to the Starter plan's 4096, SARVAM_MAX_TOKENS to change) and short thinking; every
 // other Sarvam call, and a retry after a cut-off script, runs with thinking off (null).
-function outputCap(baseUrl, label, maxOutputTokens) {
+export function outputCap(baseUrl, label, maxOutputTokens) {
   let max = maxOutputTokens || tokenBudget(label);
   if (/story generation/i.test(label)) max = Math.max(max, tokenBudget(label));
   // Two story plans in one answer (28 Dec 2026) need room too.
   if (/story plan/i.test(label)) max = Math.max(max, 5000);
+  // YouTube Skills (29 Dec 2026): long answers (5 hooks + a full script, packages) keep
+  // their own bigger limits even when the Settings limit is lower.
+  max = Math.max(max, skillTokenBudget(label));
   if (/sarvam\.ai/i.test(baseUrl)) max = Math.min(max, Number(process.env.SARVAM_MAX_TOKENS) || 4096);
   return max;
 }

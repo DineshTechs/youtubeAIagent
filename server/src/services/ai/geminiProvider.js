@@ -1,3 +1,4 @@
+import { skillTokenBudget } from '../../utils/skillTokens.js';
 import {profileDirectives} from '../channelProfile.js';
 import {STORY_VISUAL_PROMPT_RULE} from '../../utils/visualPlan.js';
 import {aiProgress} from './aiEvents.js';
@@ -44,7 +45,7 @@ export class GeminiProvider {
     // Do not send an empty/generic responseSchema to Gemini. JSON mode alone is
     // more reliable for the heterogeneous 11-skill outputs.
     responseSchema = undefined;
-    outputTokens = 2600;
+    outputTokens = Math.max(2600, skillTokenBudget(label));
   } else {
     responseSchema = schemaOrInput;
   }

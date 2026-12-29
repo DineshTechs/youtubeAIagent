@@ -124,3 +124,11 @@ test('after a per-minute wait, a refused JSON answer gets the text-mode try inst
   assert.equal(bodies[2].response_format, undefined, 'third call is text mode');
   assert.equal(result.pass, true);
 });
+
+test('29 Dec: YouTube Skills answers keep their bigger output limits over the 2600 Settings limit', async () => {
+  const { outputCap } = await import('../src/services/ai/openAICompatibleProvider.js');
+  assert.equal(outputCap('https://api.deepseek.com', 'DeepSeek yt-script', 2600), 5000);
+  assert.equal(outputCap('https://api.deepseek.com', 'DeepSeek yt-package', 2600), 6000);
+  assert.equal(outputCap('https://api.deepseek.com', 'DeepSeek seo', 2600), 2600, 'other tasks keep the Settings limit');
+  assert.equal(outputCap('https://api.sarvam.ai', 'Sarvam yt-package', 2600), 4096, 'Sarvam plan limit still applies');
+});
