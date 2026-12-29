@@ -135,6 +135,9 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
     const said = (() => { try { const j = JSON.parse(text); const m = j.error?.message || j.message || j.detail || j.error; return typeof m === 'string' ? m : ''; } catch { return ''; } })();
     const e = new Error(`${label} request failed (${r.status}): ${(said || text).slice(0, 1200)}`);
     e.status = r.status;
+    // Groq's JSON validator refused the answer (29 Dec 2026): keep what the model wrote, it is
+    // often valid JSON with a small slip our own parser can repair.
+    try { const j = JSON.parse(text); if (j?.error?.failed_generation) { e.failedGeneration = String(j.error.failed_generation); e.jsonRejected = true; } else if (/validate JSON|json_validate/i.test(text)) e.jsonRejected = true; } catch { if (/validate JSON|json_validate/i.test(text)) e.jsonRejected = true; }
     throw e;
   }
   let data;
@@ -142,6 +145,12 @@ async function callGroq({ baseUrl, apiKey, model, prompt, label, jsonMode = true
   recordTokens({provider: providerNameFor(baseUrl), model, label, raw: data});
   const content = data?.choices?.[0]?.message?.content || '';
   return { data, content, cutOff: data?.choices?.[0]?.finish_reason === 'length', maxTokens: body.max_tokens };
+}
+
+// What the model wrote before Groq's JSON validator refused it, if our parser can read it.
+function recoverRejected(error, label) {
+  if (!error?.failedGeneration) return null;
+  try { const out = parseJson(error.failedGeneration, label); aiProgress(`${label}: the AI's answer had a small JSON slip; repaired it.`, {label}); return out; } catch { return null; }
 }
 
 async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature = 0.2, maxOutputTokens = null }) {
@@ -157,6 +166,8 @@ async function requestJson({ baseUrl, apiKey, model, prompt, label, temperature 
     }
   } catch (error) {
     if (error?.cutOff) throw error;
+    const recovered = recoverRejected(error, label);
+    if (recovered) return recovered;
     firstError = error;
   }
 
@@ -220,6 +231,13 @@ async function rateLimitRetry({ baseUrl, apiKey, model, prompt, label, temperatu
       const retry = await callGroq({ baseUrl, apiKey, model, prompt, label: `${label} rate-limit retry`, jsonMode: true, temperature, maxOutputTokens, exactMaxTokens });
       return parseJson(retry.content, label);
     } catch (retryError) {
+      const recovered = recoverRejected(retryError, label);
+      if (recovered) return recovered;
+      // The wait is over: a JSON-validator refusal gets the text-mode try it would have got without the wait.
+      if (retryError?.jsonRejected) {
+        const fallback = await callGroq({ baseUrl, apiKey, model, prompt, label: `${label} text fallback`, jsonMode: false, temperature, maxOutputTokens, exactMaxTokens });
+        return parseJson(fallback.content, label);
+      }
       if (!isRateLimitError(retryError)) throw retryError;
       if (isDailyLimit(retryError)) throw new Error(`${label}: ${who}'s daily limit is used up; trying the next AI. ${retryError.message}`);
       lastError = retryError;

@@ -93,6 +93,7 @@ export function reviewInstruction() {
   return [
     'You are a strict story editor for short YouTube story videos. INPUT has one or two story plans for the same topic (and any problems the app found in each).',
     'Score each plan from 0 to 10 on: (i) the turning point is caused by the mistake the lesson warns about, so the story PROVES its lesson (most important); (m) everything is consistent (nobody who dies or leaves comes back, the hook\'s promise is answered, realistic details); (j) the hook makes viewers curious; (l) the consequence is shown and felt; and how much a viewer would care.',
+    'The plans are written in English on purpose (only "title" and "hook" are in the video language): never list that as a problem.',
     'Pick the better plan. For the picked plan, list every remaining problem with a concrete fix (which scene, what to change). Problems the app found count too. If it has none, return an empty list.',
     'Return ONLY JSON: {"scores": [number, number], "best": 0 | 1, "why": string, "problems": [string]}.'
   ].join('\n');

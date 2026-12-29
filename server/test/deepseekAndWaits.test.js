@@ -109,3 +109,18 @@ test('verdicts decide pass and score; old-style answers are left alone', () => {
   assert.equal(cFail.pass, true, '(c) alone does not fail'); assert.equal(cFail.score, 85);
   assert.equal(applyQaChecks({checks: {b: 'ok'}, pass: false, score: 40, notes: ['unsafe']}).pass, false, 'the AI can still fail it for safety');
 });
+
+// 29 Dec 2026: the Test tab's quality check failed with Groq's "Failed to validate JSON" right after a per-minute wait.
+const rejected = generation => () => new Response(JSON.stringify({error: {message: "Failed to validate JSON. Please adjust your prompt. See 'failed_generation' for more details.", type: 'invalid_request_error', code: 'json_validate_failed', ...(generation !== undefined ? {failed_generation: generation} : {})}}), {status: 400});
+const QA_OK = JSON.stringify({checks: {a: 'ok'}, pass: true, score: 92, notes: ['scene 2: small thing']});
+test('a JSON answer Groq refused is repaired from what the model wrote', async () => {
+  const {result, bodies} = await run([rejected(QA_OK.replace('}', '},').replace(',,', ','))], () => groq().qualityCheck({story: {scenes: [{sceneNumber: 1, narration: 'x'}]}, series: {}}));
+  assert.equal(bodies.length, 1, 'no second request');
+  assert.equal(result.score, 92);
+});
+test('after a per-minute wait, a refused JSON answer gets the text-mode try instead of failing', async () => {
+  const {result, bodies} = await run([limited('Rate limit reached for model in organization on tokens per minute (TPM): Limit 8000, Used 7000, Requested 3000. Please try again in 1s.'), rejected(), ok(QA_OK)], () => groq().qualityCheck({story: {scenes: [{sceneNumber: 1, narration: 'x'}]}, series: {}}));
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[2].response_format, undefined, 'third call is text mode');
+  assert.equal(result.pass, true);
+});
