@@ -45,7 +45,8 @@ export const CriticSchema = z.object({
   scores: z.object(Object.fromEntries(CRITIC_AREAS.map(k => [k, k === 'completeness' ? score.optional() : score]))).transform(s => ({...s, completeness: s.completeness ?? Math.min(s.coherence, s.ending)})),
   score,
   issues: list(z.object({area: text(30), where: text(200), problem: need(500), fix: text(500)}), 30),
-  strengths: list(text(300), 10)
+  strengths: list(text(300), 10),
+  weakest: list(text(300), 5)
 });
 
 export const LANGUAGE_ISSUE_TYPES = ['spelling', 'matra', 'punctuation', 'gender', 'verb', 'number', 'unnatural', 'english', 'repetition', 'dialogue', 'other'];
@@ -64,6 +65,7 @@ export const SceneVisualSchema = z.object({
   charactersPresent: list(text(60), 8), location: text(200), visualDescription: need(800), imagePrompt: need(1500),
   cameraAngle: text(80), mood: text(120), background: text(300)
 });
+export const MissingCharactersSchema = z.object({characters: list(CharacterSchema, 6).refine(a => a.length > 0, {message: 'needs the characters'})});
 export const ScenesSchema = z.object({scenes: list(SceneVisualSchema, 30).refine(a => a.length > 0, {message: 'needs the scenes'})});
 
 // Readable list of what was wrong, for the "fix your JSON" retry and for errors.

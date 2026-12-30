@@ -77,6 +77,13 @@ Any change to the text marks the checks and scenes as out of date. **Check again
   - **Adapt a classic:** retell one with the same plot logic and moral, set in today's India or in its traditional setting. This gives a proven, complete plot.
   - **Original:** a classic of the same category is shown to the writer as a reference for what a complete story looks like (it is not retold). A story from your library in that category that scored 85 or more is also shown as an example of the quality you liked.
 - **Completeness is checked.** The critic scores a new **completeness** area. Every area must reach a minimum (80 by default, a setting), so a weak logic or completeness score cannot hide behind a good overall score. A hook over 15 words is an error. Sentences over 20 words are cut at a comma or dash, so no scene drags.
+- **Rules from the review of "मुन्ना का शौक़"** (30 Dec 2026):
+  - The narration must open with the hook. A revision that drops it gets the hook put back, and a text that doesn't open with it fails.
+  - Scene 1 shows the main person.
+  - People are never excused or rewarded for wrongdoing. An adaptation swaps an unpunished wrong act (animals stealing food) for a harmless one with the same moral.
+  - Every person who appears gets a profile with a fixed look. Missing ones are added automatically after the outline and after the scenes.
+  - A scene never crosses a paragraph or a time jump ("अगली रात", "कुछ दिन बाद").
+  - The critic traces objects, places and knowledge scene by scene, and always lists the three weakest points, which go into the revision.
 - **Outside datasets** (checked 30 Dec 2026). None were good enough to import:
   - **BHAAV** (CC BY 4.0) is 20,304 emotion-labelled sentences, not whole stories.
   - **Simple-Stories-Hindi** (MIT) and TinyStories-Hindi are translated simple stories made to train small models (the translated Hindi the Studio avoids), and are 6.7 GB.

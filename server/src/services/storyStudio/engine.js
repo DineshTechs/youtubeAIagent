@@ -18,7 +18,7 @@ import {getStudioSettings, REVIEW_STAGES} from './settings.js';
 import {wordBudget, countWords, secondsFor, sceneCountFor} from './durations.js';
 import {hindiChecks, splitSentences} from './hindiChecks.js';
 import * as P from './prompts.js';
-import {ConceptSchema, OutlineSchema, StorySchema, CriticSchema, LanguageSchema, RevisionSchema, ParagraphSchema, HookSchema, EndingSchema, ScenesSchema, schemaProblems, CRITIC_AREAS} from './schemas.js';
+import {ConceptSchema, OutlineSchema, StorySchema, CriticSchema, LanguageSchema, RevisionSchema, ParagraphSchema, HookSchema, EndingSchema, ScenesSchema, MissingCharactersSchema, schemaProblems, CRITIC_AREAS} from './schemas.js';
 
 export const STAGES = ['concept', 'outline', 'write', 'check', 'scenes'];
 const STAGE_PROVIDER = {concept: 'concept', outline: 'concept', write: 'write', scenes: 'scenes'};
@@ -132,6 +132,7 @@ async function runChecks(story, {settings, deps, round, reason}) {
 function problemsFor({critic, languageCheck, deterministic, quality}) {
   const out = [];
   for (const a of quality?.weakAreas || []) out.push(`[${a}] scored below ${quality.minArea}: fix what makes it weak${a === 'completeness' ? ' (show the climax as a scene, show the new normal after it, answer every question the hook raises, pay off every set-up)' : ''}.`);
+  if (quality && !quality.pass) for (const w of critic?.weakest || []) out.push(`[weak point] ${w}`);
   for (const i of critic?.issues || []) out.push(`[${i.area}] ${i.where ? `"${i.where}": ` : ''}${i.problem}${i.fix ? ` → ${i.fix}` : ''}`);
   for (const i of languageCheck?.issues || []) out.push(`[language: ${i.type}] "${i.text}" → "${i.fix}"${i.why ? ` (${i.why})` : ''}`);
   for (const i of deterministic?.issues || []) out.push(`[${i.type}] ${i.message}${i.text ? ` ("${i.text}")` : ''}`);
@@ -151,10 +152,9 @@ function shortPieces(sentence) {
   if (out.length > 1 && countWords(out[out.length - 1]) < 5) out[out.length - 2] += ` ${out.pop()}`;
   return out;
 }
-export function splitIntoScenes(paragraphs, seconds, wpm) {
-  const sentences = paragraphs.flatMap(p => splitSentences(p)).flatMap(shortPieces);
-  const count = Math.min(sentences.length, sceneCountFor(seconds));
-  if (!count) return [];
+// A time jump starts a new scene (30 Dec 2026), so one picture never has to show two moments.
+const TIME_JUMP = /^(अगली|अगले|उस रात|उस दिन|उसी रात|कुछ (दिन|हफ़्ते|हफ्ते|महीने|साल|घंटे)|(दो|तीन|चार|पाँच|कई) (दिन|हफ़्ते|हफ्ते|महीने|साल) बाद|सालों बाद|महीनों बाद|बरसों बाद|सुबह होते|शाम को|रात को|अब हर|तब से|उस दिन से|the next|next (morning|day|night)|later|years later|months later|that night|the following)/iu;
+function groupEvenly(sentences, count) {
   const total = sentences.reduce((n, s) => n + countWords(s), 0);
   const per = total / count;
   const groups = [];
@@ -170,6 +170,27 @@ export function splitIntoScenes(paragraphs, seconds, wpm) {
     cur.push(sentences[i]); curWords += w;
   }
   if (cur.length) groups.push(cur);
+  return groups;
+}
+// Scenes never cross a paragraph or a time jump; the scene count is shared out between those
+// blocks by their length.
+export function splitIntoScenes(paragraphs, seconds, wpm) {
+  const blocks = [];
+  for (const p of paragraphs) {
+    let block = [];
+    for (const s of splitSentences(p).flatMap(shortPieces)) {
+      if (block.length && TIME_JUMP.test(s.trim())) { blocks.push(block); block = []; }
+      block.push(s);
+    }
+    if (block.length) blocks.push(block);
+  }
+  const total = blocks.flat().reduce((n, s) => n + countWords(s), 0);
+  if (!total) return [];
+  const target = Math.max(blocks.length, sceneCountFor(seconds));
+  const groups = blocks.flatMap(b => {
+    const words = b.reduce((n, s) => n + countWords(s), 0);
+    return groupEvenly(b, Math.max(1, Math.min(b.length, Math.round(target * words / total))));
+  });
   return groups.map((g, i) => { const narration = g.join(' '); const words = countWords(narration); return {sceneNumber: i + 1, narration, words, durationSec: secondsFor(words, wpm)}; });
 }
 
@@ -266,6 +287,7 @@ const STAGE_FNS = {
     const ctx = ctxFor(story, {beats});
     const {data, provider: who} = await aiJson({provider, instruction: P.outlineInstruction(ctx), input: {concept: story.concept, characters: charactersText(story.characters)}, label: 'outline', schema: OutlineSchema, storyId: story._id, stage: 'outline', deps});
     story.outline = data;
+    await addMissingCharacters(story, data.beats.flatMap(b => b.characters || []), {settings, deps, haystack: [data.hook, ...data.beats.map(b => b.summary), ...Object.values(data.spine || {})].join(' ')});
     await logTo(story, `Outline: ${data.beats.length} beats (${template ? template.name : story.structureKey}).`);
     return who;
   },
@@ -305,7 +327,11 @@ const STAGE_FNS = {
     const splits = splitIntoScenes(story.paragraphs, story.durationSec, story.wpm);
     if (!splits.length) throw new StageError('scenes', 'The story has no sentences to split into scenes.');
     const visuals = await describeScenes(story, splits, {settings, deps});
+    // Someone in a picture who has no profile yet (e.g. the landlord) gets one, so they look
+    // the same in every scene.
+    const added = await addMissingCharacters(story, [...visuals.values()].flatMap(v => v.charactersPresent || []), {settings, deps, haystack: story.paragraphs.join(' ')});
     story.scenes = splits.map(s => sceneFrom(s, visuals.get(s.sceneNumber), story.characters));
+    if (added.length) await logTo(story, `Added a fixed look for ${added.join(', ')}.`);
     story.scenesStale = false;
     await logTo(story, `${story.scenes.length} scenes with picture prompts.`);
     return '';
@@ -321,9 +347,34 @@ function listenFor(Model, id, {log = true} = {}) {
   return () => { aiEvents.off('progress', onProgress); aiEvents.off('usage', onUsage); };
 }
 
+// The narration must open with the hook (30 Dec 2026): a revision once dropped it, and the
+// video then opened on scenery. If the first paragraph does not start with it, it is put back.
+export function opensWithHook(hook, paragraphs) {
+  const n = t => String(t || '').replace(/[।॥.,!?;:"“”'‘’()\[\]—–\s-]/g, '');
+  const h = n(hook);
+  return !h || n(paragraphs[0]).startsWith(h.slice(0, Math.max(8, Math.floor(h.length * 0.8))));
+}
+// Every person who appears gets a profile (name, age, look, clothes) (30 Dec 2026).
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+// Only names that really occur in the story text count (an AI may spell a known name in
+// another script, e.g. "Munna" for मुन्ना; that is not a new person).
+async function addMissingCharacters(story, names, {settings, deps, haystack = ''}) {
+  const known = story.characters || [];
+  const missing = [...new Set(names.map(n => String(n || '').trim()).filter(n => n && n.length <= 60 && (!haystack || haystack.includes(n)) && !known.some(c => sameName(c.name, n) || String(c.name).includes(n) || n.includes(c.name))))].slice(0, 5);
+  if (!missing.length) return [];
+  const provider = await providerFor('concept', settings, deps);
+  const {data} = await aiJson({provider, instruction: P.missingCharactersInstruction(missing), input: {title: story.title, premise: story.concept?.premise, characters: charactersText(known), story: (story.paragraphs || []).join(' ').slice(0, 3000) || story.outline?.beats?.map(b => b.summary).join(' ')}, label: 'characters', schema: MissingCharactersSchema, storyId: story._id, stage: 'characters', deps});
+  const add = data.characters.filter(c => missing.some(m => sameName(m, c.name)) && !known.some(k => sameName(k.name, c.name)));
+  story.characters = [...known, ...add].slice(0, 10);
+  return add.map(c => c.name);
+}
+
 function applyText(story, data) {
   if (data.title) story.title = data.title;
   story.hook = data.hook || story.hook;
+  const paragraphs = [...data.paragraphs];
+  if (story.hook && paragraphs.length && !opensWithHook(story.hook, paragraphs)) paragraphs[0] = `${story.hook.trim()} ${paragraphs[0]}`;
+  data = {...data, paragraphs};
   story.paragraphs = data.paragraphs;
   story.script = data.paragraphs.join('\n\n');
 }

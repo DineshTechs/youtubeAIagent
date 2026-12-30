@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {wordBudget, countWords, sceneCountFor, clampSeconds, secondsFor} from '../src/services/storyStudio/durations.js';
 import {hindiChecks, splitSentences} from '../src/services/storyStudio/hindiChecks.js';
 import {ConceptSchema, CriticSchema, ScenesSchema} from '../src/services/storyStudio/schemas.js';
-import {aiJson, runStory, resetFrom, editStory, applyManualEdit, splitIntoScenes, withCharacterLooks, combineQuality, StageError, STAGES} from '../src/services/storyStudio/engine.js';
+import {opensWithHook, aiJson, runStory, resetFrom, editStory, applyManualEdit, splitIntoScenes, withCharacterLooks, combineQuality, StageError, STAGES} from '../src/services/storyStudio/engine.js';
 import {storyJson, storyTxt, storyCsv, fileName} from '../src/services/storyStudio/exporter.js';
 import {sendToVideo, sameLanguage} from '../src/services/storyStudio/sendToVideo.js';
 import {normalizeStudioSettings} from '../src/services/storyStudio/settings.js';
@@ -75,7 +75,8 @@ test('aiJson: a malformed answer is sent back once with the problems; two bad an
 test('scenes: the app splits the narration so every sentence is spoken once, in order; looks stay the same', () => {
   const paragraphs = [P1, P2, P3, P1.replace('रवि', 'मोहन'), P2.replace('रवि', 'मोहन')];
   const scenes = splitIntoScenes(paragraphs, 60, 135);
-  assert.equal(scenes.length, Math.min(splitSentences(paragraphs.join(' ')).length, sceneCountFor(60)));
+  assert.ok(scenes.length >= paragraphs.length && scenes.length <= splitSentences(paragraphs.join(' ')).length, String(scenes.length));
+  for (const s of scenes) assert.ok(paragraphs.some(p => p.includes(s.narration)), 'a scene never crosses a paragraph');
   assert.equal(scenes.map(s => s.narration).join(' ').replace(/\s+/g, ' '), paragraphs.join(' ').replace(/\s+/g, ' '));
   assert.ok(scenes.every(s => s.durationSec > 0 && s.words > 0));
   const chars = [{name: 'Ravi', age: 24, gender: 'man', appearance: 'slim, short black hair, thin moustache', clothing: 'white kurta'}];
@@ -288,4 +289,40 @@ test('30 Dec: every area must reach the minimum; a long hook is an error; long s
   assert.ok(scenes.every(s => s.words <= 22), JSON.stringify(scenes.map(s => s.words)));
   assert.equal(scenes.map(s => s.narration).join(' ').replace(/\s+/g, ''), [long, P1, P2, P3].join(' ').replace(/\s+/g, ''));
   assert.equal(normalizeStudioSettings({}).minArea, 80);
+});
+
+test('30 Dec (Munna review): hook opens the narration, time jumps start a scene, every person gets a look, no excused wrongdoing', async () => {
+  // The hook is put back when a revision drops it, and the app check flags a text that does not open with it.
+  const hook = 'चाँदनी रात में मुन्ना का गाना सब बिगाड़ देता है।';
+  assert.equal(opensWithHook(hook, ['बसंती गाँव के किनारे नदी है।']), false);
+  assert.equal(opensWithHook(hook, [hook + ' बसंती गाँव के किनारे नदी है।']), true);
+  assert.ok(hindiChecks({paragraphs: ['बसंती गाँव के किनारे नदी है।', P1], hook, language: 'hi'}).issues.some(i => i.type === 'hook' && /does not open with the hook/.test(i.message)));
+  const Story = fakeStore(baseStory), calls = [];
+  const ai = fakeAI({criticScores: [92], calls});
+  const write = ai.generateJson.bind(ai);
+  ai.generateJson = async (i, input, label) => (label.includes('write') ? {...goodStory, paragraphs: ['बसंती गाँव के किनारे नदी है। ठाकुर की बाड़ी है।', P2, P3]} : write(i, input, label));
+  let s = await runStory(Story.doc._id, depsFor(Story, ai));
+  assert.ok(s.paragraphs[0].startsWith(goodStory.hook), 'the hook was put back at the start');
+  // A time jump starts a new scene.
+  const scenes = splitIntoScenes(['मुन्ना ज़ोर से गाता है। ठाकुर जाग जाता है। मुन्ना भागता है, हाथ खाली और पीठ लाल। अगली रात मुन्ना नदी किनारे बैठा गाता है। बबलू हँसता है।'], 30, 135);
+  assert.ok(scenes.some(c => c.narration.startsWith('अगली रात')), JSON.stringify(scenes.map(c => c.narration)));
+  // Someone in the pictures with no profile gets one; another spelling of a known name does not.
+  const Story2 = fakeStore(baseStory), calls2 = [];
+  const ai2 = fakeAI({criticScores: [92], calls: calls2});
+  const base2 = ai2.generateJson.bind(ai2);
+  ai2.generateJson = async (i, input, label) => {
+    if (label.includes('write')) return {...goodStory, paragraphs: [goodStory.paragraphs[0], 'ठाकुर ने डंडा उठाया।', P3]};
+    if (label.includes('scene')) return {scenes: input.scenes.map(c => ({sceneNumber: c.sceneNumber, charactersPresent: c.sceneNumber === 2 ? ['ठाकुर', 'Ravi', 'रवि'] : ['Ravi'], visualDescription: 'v', imagePrompt: 'p'}))};
+    if (label.includes('characters')) return {characters: [{name: 'ठाकुर', age: 60, gender: 'man', appearance: 'grey moustache, heavy build', clothing: 'white dhoti-kurta'}]};
+    return base2(i, input, label);
+  };
+  s = await runStory(Story2.doc._id, depsFor(Story2, ai2));
+  assert.equal(s.status, 'ready', s.error);
+  assert.deepEqual(s.characters.map(c => c.name), ['Ravi', 'ठाकुर'], 'रवि is not added: it is not in the story text');
+  assert.ok(s.scenes.some(c => /grey moustache, heavy build/.test(c.imagePrompt)));
+  // The rules reach the AI.
+  const adapt = conceptInstruction({category: CATEGORIES[0], budget: wordBudget(90, 135), structures: STRUCTURES, recent: [], language: 'hi', mode: 'adapt', classic: classicByKey('donkeySinger'), setting: 'modern'});
+  assert.match(adapt, /never excused or rewarded for wrongdoing/); assert.match(adapt, /List EVERY person/);
+  const critic = criticInstruction({language: 'hi', category: CATEGORIES[0], budget: wordBudget(90, 135), words: 200});
+  assert.match(critic, /who holds what object/); assert.match(critic, /"weakest"/);
 });

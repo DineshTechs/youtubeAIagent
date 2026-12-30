@@ -59,6 +59,9 @@ export function hindiChecks({paragraphs = [], hook = '', language = 'hi', budget
   // A short hook (30 Dec 2026): a long first line makes the opening scene drag.
   const hookWords = countWords(hook);
   if (hookWords > 15) add('hook', 'error', `The hook is ${hookWords} words; keep the first line to 15 words or fewer.`, hook);
+  const squash = t => String(t || '').replace(/[।॥.,!?;:"“”'‘’()\[\]—–\s-]/g, '');
+  const h = squash(hook);
+  if (h && paragraphs.length && !squash(paragraphs[0]).startsWith(h.slice(0, Math.max(8, Math.floor(h.length * 0.8))))) add('hook', 'error', 'The narration does not open with the hook; the first words the viewer hears must be the hook.', paragraphs[0]);
   // Words said twice in a row.
   for (let i = 1; i < wordList.length; i++) if (wordList[i] === wordList[i - 1] && NO_DOUBLE.has(wordList[i])) add('repetition', 'error', `"${wordList[i]} ${wordList[i]}" — a word repeated by mistake.`);
   // The same sentence twice in a row is always an error; anywhere else it is allowed only
