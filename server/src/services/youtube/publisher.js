@@ -1,3 +1,4 @@
+import {withPhotoCredits} from '../../utils/unsplash.js';
 import {titleWithPart} from '../../utils/retention.js';
 // YouTube publishing. Every channel profile (Series) has its own OAuth client,
 // connected channel and upload defaults — nothing comes from .env.
@@ -126,6 +127,7 @@ export async function previewUpload(videoId,opts={},{forceSeo=false}={}){
   const ctx=await videoContext(videoId);const {video,series,settings}=ctx;
   const {seo,error}=await ensureSeo(ctx,{force:forceSeo});
   const {meta,report,focusKeyword}=finalMetadata(ctx,seo,{});
+  meta.description=withPhotoCredits(meta.description,video.mediaAssetDetails);
   const account=series?publicAccount(series.youtubeAccount):null;
   return {metadata:meta,seo:seoSummary(seo,error,focusKeyword),seoReport:report,isShort:ctx.isShort,profile:series?{id:series._id,name:series.name}:null,settings,nextSlot:nextScheduledSlot(settings.scheduleTime,settings.timezone),
     blockReason:uploadBlockReason(video,series),youtube:account,problems:series?readiness(series.youtubeAccount).problems:[],youtubeVideoId:video.youtubeVideoId||null};
@@ -139,6 +141,8 @@ export async function uploadVideo(videoId,opts={}){
   const publishAt=resolvePublishAt(opts,settings);
   const {seo,error:seoError}=await ensureSeo(ctx);
   const {meta,report}=finalMetadata(ctx,seo,{title:opts.title,description:opts.description,tags:Array.isArray(opts.tags)?opts.tags:undefined,privacyStatus:opts.privacyStatus,madeForKids:opts.madeForKids});
+  // Unsplash photos are credited in the description (31 Dec 2026).
+  meta.description=withPhotoCredits(meta.description,video.mediaAssetDetails);
   const accessToken=await accessTokenFor(series);
   const privacy=publishAt?'private':meta.privacyStatus;
   const channel=series.youtubeAccount?.channelTitle||'connected channel';

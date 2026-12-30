@@ -91,6 +91,7 @@ export const env = {
   pollinationsKey: process.env.POLLINATIONS_API_KEY || '',
   // Stock video clips for fact videos (28 Dec 2026).
   pexelsKey: process.env.PEXELS_API_KEY || '',
+  unsplashKey: process.env.UNSPLASH_ACCESS_KEY || '', // real photos (31 Dec 2026)
   pixabayKey: process.env.PIXABAY_API_KEY || '',
   deepgramKey: process.env.DEEPGRAM_API_KEY || '',
   pollinationsImageModel: process.env.POLLINATIONS_IMAGE_MODEL || 'flux',

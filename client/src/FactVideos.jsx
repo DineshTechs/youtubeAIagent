@@ -43,14 +43,14 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   const profile = status?.profiles.find(p => p.id === pid) || null;
   useEffect(() => {
     if (!profile) { setForm(null); return; }
-    setForm({niche: profile.niche || '', formats: profile.factVideo?.formats || ['facts'], sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
+    setForm({niche: profile.niche || '', formats: profile.factVideo?.formats || ['facts'], photoFormats: profile.factVideo?.photoFormats || ['history', 'facts'], sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
   }, [pid, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!profile || !form) return;
     setBusy(true); setMsg('');
     try {
-      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, factVideo: {formats: form.formats, ...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
+      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, factVideo: {formats: form.formats, photoFormats: form.photoFormats, ...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
       setMsg('Fact video settings saved for this profile.'); await load();
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
@@ -85,6 +85,10 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
           <div className="formGrid">
             <label className="field"><span>Where pictures come from</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{[...SOURCES].sort((a, b) => (a[0] === 'ai' ? -1 : b[0] === 'ai' ? 1 : 0)).map(([v, t]) => <option key={v} value={v}>{v === 'ai' ? 'AI pictures for every scene (recommended)' : `Stock clips: ${t}`}</option>)}</select></label>
             {usingClips && <label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>}
+          </div>
+          <div className="factPhotos"><b className="small">Real photos from Unsplash for</b>
+            <div className="row factFormats">{FORMATS.filter(([k]) => form.formats.includes(k)).map(([k, name]) => <label key={k} className="row small"><input type="checkbox" checked={form.photoFormats.includes(k)} onChange={e => setForm(f => ({...f, photoFormats: e.target.checked ? [...f.photoFormats, k] : f.photoFormats.filter(x => x !== k)}))}/> {name}</label>)}</div>
+            <p className="muted small">{status?.keys?.unsplash ? 'Unsplash key saved. ' : <>No Unsplash key yet: <button className="linkish" onClick={onOpenKeys}>add it in Settings → API keys</button> (free at unsplash.com/developers). </>}Each scene of these formats gets a real photo when one fits, otherwise the picture above. Photographers are credited in the YouTube description. A new key allows 50 searches an hour (about 4 videos).</p>
           </div>
           {usingClips && <div className="row"><label className="toggle"><input type="checkbox" checked={form.aiFallback} onChange={e => setForm(f => ({...f, aiFallback: e.target.checked}))}/><span><b>AI picture when no clip fits</b><small>Off: the video stops instead.</small></span></label>
             <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to 9:16.</small></span></label></div>}
@@ -135,12 +139,12 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
       {!videos.length ? <p className="muted">No videos yet.</p> :
         videos.map(v => <div key={v.id} className="factVideo">
           <button className="factVideoHead" onClick={() => setOpenVideo(openVideo === v.id ? '' : v.id)}>
-            <b>{v.title || 'Untitled'}</b><small className="muted"> · {String(v.status).toLowerCase().replace(/_/g, ' ')} · {v.scenes.filter(s => s.kind === 'ai-picture').length} AI pictures{v.scenes.some(s => s.kind === 'clip') ? ` · ${v.scenes.filter(s => s.kind === 'clip').length} stock clips` : ''}</small>
+            <b>{v.title || 'Untitled'}</b><small className="muted"> · {String(v.status).toLowerCase().replace(/_/g, ' ')} · {v.scenes.filter(s => s.kind === 'ai-picture').length} AI pictures{v.scenes.some(s => s.kind === 'photo') ? ` · ${v.scenes.filter(s => s.kind === 'photo').length} real photos` : ''}{v.scenes.some(s => s.kind === 'clip') ? ` · ${v.scenes.filter(s => s.kind === 'clip').length} stock clips` : ''}</small>
           </button>
           {openVideo === v.id && <><table className="factScenes"><thead><tr><th>#</th><th>Narration</th><th>Search words</th><th>Used</th></tr></thead><tbody>
             {v.scenes.map(s => <tr key={s.sceneNumber}>
               <td>{s.sceneNumber}</td><td>{s.narration}</td><td><code>{s.stockQuery || '—'}</code></td>
-              <td>{s.still ? <img className="factStill" src={file(v.id, s.still)} alt=""/> : null}<div className="small">{s.kind === 'clip' ? <>{NAME[s.source] || 'Stock'} clip{s.width ? ` ${s.width}×${s.height}` : ''}{s.clipSeconds ? `, ${s.clipSeconds}s` : ''} {s.page && <a href={s.page} target="_blank" rel="noreferrer">source ↗</a>} {s.clip && <a href={file(v.id, s.clip)} target="_blank" rel="noreferrer">play ↗</a>}</> : s.kind === 'ai-picture' ? 'AI picture' : 'not made yet'}</div></td>
+              <td>{s.still ? <img className="factStill" src={file(v.id, s.still)} alt=""/> : null}<div className="small">{s.kind === 'photo' ? <>Unsplash photo{s.photo?.author ? ` by ${s.photo.author}` : ''} {s.photo?.page && <a href={s.photo.page} target="_blank" rel="noreferrer">source ↗</a>}</> : s.kind === 'clip' ? <>{NAME[s.source] || 'Stock'} clip{s.width ? ` ${s.width}×${s.height}` : ''}{s.clipSeconds ? `, ${s.clipSeconds}s` : ''} {s.page && <a href={s.page} target="_blank" rel="noreferrer">source ↗</a>} {s.clip && <a href={file(v.id, s.clip)} target="_blank" rel="noreferrer">play ↗</a>}</> : s.kind === 'ai-picture' ? 'AI picture' : 'not made yet'}</div></td>
             </tr>)}</tbody></table>
             <button className="ghost small" onClick={() => onOpenVideo?.(v.id)}>Open in Videos</button></>}
         </div>)}

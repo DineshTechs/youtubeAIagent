@@ -29,7 +29,7 @@ r.get('/status', async (req, res) => {
   try {
     await getAISettings(); // loads saved keys into env
     const series = await Series.find({archived: {$ne: true}}).lean();
-    res.json({keys: {pexels: Boolean(env.pexelsKey), pixabay: Boolean(env.pixabayKey)}, profiles: series.map(profileRow), factCheck: FACT_CHECK_LABELS.map(([id, text, fails]) => ({id, text, fails}))});
+    res.json({keys: {pexels: Boolean(env.pexelsKey), pixabay: Boolean(env.pixabayKey), unsplash: Boolean(env.unsplashKey)}, profiles: series.map(profileRow), factCheck: FACT_CHECK_LABELS.map(([id, text, fails]) => ({id, text, fails}))});
   } catch (e) { res.status(500).json({error: e.message}); }
 });
 
@@ -79,7 +79,7 @@ r.get('/videos', async (req, res) => {
       scenes: (v.storyId?.scenes || []).map((sc, i) => {
         const n = Number(sc.sceneNumber || i + 1), a = (v.mediaAssetDetails || []).find(x => Number(x.sceneNumber) === n) || {};
         const file = p => (p ? String(p).split(/[\\/]/).pop() : null);
-        return {sceneNumber: n, narration: sc.narration || '', stockQuery: a.stockQuery || sc.stockQuery || '', kind: a.clipPath ? 'clip' : a.path ? 'ai-picture' : 'none',
+        return {sceneNumber: n, narration: sc.narration || '', stockQuery: a.stockQuery || sc.stockQuery || '', kind: a.clipPath ? 'clip' : a.photo ? 'photo' : a.path ? 'ai-picture' : 'none', photo: a.photo ? {author: a.photo.author, page: a.photo.page} : null,
           source: a.clip?.source || null, page: a.clip?.page || '', width: a.clip?.width || null, height: a.clip?.height || null, clipSeconds: a.clip?.duration || null,
           still: file(a.path), clip: file(a.clipPath)};
       })

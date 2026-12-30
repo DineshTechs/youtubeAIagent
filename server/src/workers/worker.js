@@ -28,6 +28,7 @@ import {formatKeyOf,topicFormat,cleanFormats,formatOf,FORMATS} from '../utils/vi
 const FORMAT_ASKED=k=>FORMATS[k]?k:null;
 import {factSettingsOf} from '../utils/stockClips.js';
 import {stockClipForScene} from '../services/media/stockVideo.js';
+import {unsplashPhotoForScene} from '../services/media/unsplashPhoto.js';
 import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 import {scriptShape,expectedWords,scriptJunk} from '../utils/scriptShape.js';
 import {retentionPlan,nextPart,titleWithPart,nextPartCta,storyMood} from '../utils/retention.js';
@@ -372,6 +373,7 @@ async function runJob(job){
     // Fact videos use stock clips found by each scene's search phrase: no picture plan needed (28 Dec 2026).
     const factStyle=isFactProfile(channelProfile);
     const factSettings=factSettingsOf(channelProfile);
+    const usePhotos=Boolean(env.unsplashKey)&&factSettings.photoFormats.includes(formatKeyOf(channelProfile));
     const sceneClips=[];
     const usedClips=new Set((video.mediaAssetDetails||[]).map(a=>a?.clip?.id).filter(Boolean));
     // "AI pictures only" fact profiles get the picture plan like story videos do.
@@ -499,6 +501,27 @@ async function runJob(job){
       let sceneMatchOk=true;
       if(sceneRefs.length&&selectedImageProvider==='cloudflare')await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: keeping ${sceneRefs.map(r=>`${r.name} (from scene ${r.sceneNumber})`).join(', ')} looking the same with reference pictures.`}}});
       const savedAsset=video.mediaAssetDetails?.find(x=>Number(x.sceneNumber)===Number(sceneNumber));
+      // Real photo (31 Dec 2026): for the formats chosen in Formats & pictures (History & Why and
+      // Amazing Facts by default), a real Unsplash photo; no fitting photo → the usual picture.
+      if(usePhotos&&!useMockImages){
+        const pad=String(i+1).padStart(2,'0');
+        const forcePhoto=Boolean(job.payload?.forceRegenerateAllScenes)||Number(job.payload?.forceRegenerateSceneNumber||0)===Number(sceneNumber);
+        const query=scene.stockQuery||scene.visualPrompt||story.topic||'';
+        let got=null;
+        if(!forcePhoto&&savedAsset?.photo&&savedAsset?.path){try{if((await fs.stat(savedAsset.path)).size>10000)got={file:savedAsset.path,photo:savedAsset.photo,query:savedAsset.stockQuery||query,reused:true};}catch{}}
+        if(!got){
+          try{got=await traceStage(jobId,`SCENE_${sceneNumber}_PHOTO`,{sceneNumber,query},()=>unsplashPhotoForScene({query,file:path.join(scenesDir,`scene-${pad}-photo${forcePhoto?`-${String(jobId).slice(-6)}-${Date.now()}`:''}.jpg`),used:usedClips}));}
+          catch(e){await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'warning',message:`Scene ${sceneNumber}: ${e.message}. Using a generated picture instead.`}}});}
+        }
+        if(got){
+          if(got.photo?.id)usedClips.add(got.photo.id);
+          const st=await fs.stat(got.file).catch(()=>null);
+          assetDetails.push({sceneNumber,path:got.file,stockQuery:got.query,photo:got.photo,mode:expectedMode,sizeBytes:st?.size||0,valid:true,generatedAt:got.reused?(savedAsset?.generatedAt||null):new Date(),reused:Boolean(got.reused),prompt:sceneImagePrompt,imagePromptUsed:sceneImagePrompt,currentPrompt:sceneImagePrompt,stale:false});
+          await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Scene ${sceneNumber}: ${got.reused?'reusing the saved real photo':`real photo from Unsplash for "${got.query}"${got.photo?.author?` by ${got.photo.author}`:''}`}.`}}});
+          sceneFiles.push(got.file);
+          continue;
+        }
+      }
       // Fact video: a real stock clip for this scene (Pexels / Pixabay), its still frame is the scene's picture.
       if(factStyle&&!useMockImages&&!factSettings.aiOnly){
         const pad=String(i+1).padStart(2,'0');
