@@ -22,7 +22,7 @@ async function getJson(url, token, fetchImpl) {
 }
 
 export async function syncSeries(series, {fetchImpl = fetch, now = Date.now()} = {}) {
-  const videos = await Video.find({seriesId: series._id, youtubeVideoId: {$nin: [null, '']}, createdAt: {$gte: new Date(now - 120 * 86400000)}}).select('_id youtubeVideoId createdAt').lean();
+  const videos = await Video.find({seriesId: series._id, youtubeVideoId: {$nin: [null, '']}, youtubeDeletedAt: null, createdAt: {$gte: new Date(now - 120 * 86400000)}}).select('_id youtubeVideoId createdAt').lean();
   if (!videos.length) return {seriesId: String(series._id), videos: 0, watchTime: false, note: 'No uploaded videos yet.'};
   const token = await accessTokenFor(series);
   const byYt = new Map(videos.map(v => [v.youtubeVideoId, v]));
@@ -31,6 +31,14 @@ export async function syncSeries(series, {fetchImpl = fetch, now = Date.now()} =
   for (let i = 0; i < ids.length; i += 50) {
     const j = await getJson(`${DATA_API}?part=statistics&id=${ids.slice(i, i + 50).join(',')}`, token, fetchImpl);
     for (const it of j?.items || []) stats.set(it.id, {views: Number(it.statistics?.viewCount || 0), likes: Number(it.statistics?.likeCount || 0), comments: Number(it.statistics?.commentCount || 0)});
+  }
+  // Deleted on YouTube (30 Dec 2026): YouTube no longer returns the video, so it leaves the
+  // analytics (its stats are removed) and is marked, so it is not looked up again.
+  const gone = videos.filter(v => !stats.has(v.youtubeVideoId));
+  if (gone.length) {
+    await Video.updateMany({_id: {$in: gone.map(v => v._id)}}, {$set: {youtubeDeletedAt: new Date(now)}});
+    await AnalyticsSnapshot.deleteMany({videoId: {$in: gone.map(v => v._id)}});
+    for (const v of gone) byYt.delete(v.youtubeVideoId);
   }
   // Watch time needs the yt-analytics.readonly permission (added to the YouTube connection).
   const watch = new Map(); let note = '';
@@ -92,10 +100,11 @@ const insightCache = new Map();
 export async function insightRows(seriesId) {
   const snaps = await AnalyticsSnapshot.find({seriesId}).lean();
   if (!snaps.length) return [];
-  const videos = await Video.find({_id: {$in: snaps.map(s => s.videoId)}}).select('title storyId durationSec youtubeVideoId').lean();
+  // Only videos that still exist here and on YouTube (30 Dec 2026).
+  const videos = await Video.find({_id: {$in: snaps.map(s => s.videoId)}, youtubeDeletedAt: null}).select('title storyId durationSec youtubeVideoId').lean();
   const stories = await Story.find({_id: {$in: videos.map(v => v.storyId).filter(Boolean)}}).select('hook title').lean();
   const vMap = new Map(videos.map(v => [String(v._id), v])), sMap = new Map(stories.map(s => [String(s._id), s]));
-  return snaps.map(s => { const v = vMap.get(String(s.videoId)) || {}; const st = sMap.get(String(v.storyId)) || {}; return {videoId: String(s.videoId), youtubeVideoId: s.youtubeVideoId, title: v.title || st.title || '', hook: st.hook || '', durationSec: v.durationSec || 0, views: s.views, likes: s.likes, comments: s.comments, retentionPct: s.retentionPct, averageViewDurationSec: s.averageViewDurationSec, watchTimeAvailable: s.watchTimeAvailable, retentionCurve: s.retentionCurve || null, capturedAt: s.capturedAt}; });
+  return snaps.filter(s => vMap.has(String(s.videoId))).map(s => { const v = vMap.get(String(s.videoId)) || {}; const st = sMap.get(String(v.storyId)) || {}; return {videoId: String(s.videoId), youtubeVideoId: s.youtubeVideoId, title: v.title || st.title || '', hook: st.hook || '', durationSec: v.durationSec || 0, views: s.views, likes: s.likes, comments: s.comments, retentionPct: s.retentionPct, averageViewDurationSec: s.averageViewDurationSec, watchTimeAvailable: s.watchTimeAvailable, retentionCurve: s.retentionCurve || null, capturedAt: s.capturedAt}; });
 }
 export async function channelInsights(seriesId) {
   const key = String(seriesId); const c = insightCache.get(key);

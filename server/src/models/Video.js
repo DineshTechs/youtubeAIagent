@@ -9,7 +9,7 @@ const schema = new mongoose.Schema({
   // Which provider and voice spoke the video; backup=true when the main one failed.
   narrationVoice:{type:mongoose.Schema.Types.Mixed,default:null},
   statusHistory:[{status:String,at:{type:Date,default:Date.now},message:String,attempt:{type:Number,default:0},source:{type:String,default:'VIDEO'}}],
-  durationSec:Number, renderPath:String, thumbnailPath:String, youtubeVideoId:String, scheduledAt:Date, youtubeMetadata:mongoose.Schema.Types.Mixed, pendingSceneEdit:mongoose.Schema.Types.Mixed,
+  durationSec:Number, renderPath:String, thumbnailPath:String, youtubeVideoId:String, youtubeDeletedAt:Date, scheduledAt:Date, youtubeMetadata:mongoose.Schema.Types.Mixed, pendingSceneEdit:mongoose.Schema.Types.Mixed,
   // prompt/promptKey/generatedAt describe what the image was MADE from (kept when reused);
   // currentPrompt is what the scene asks for now.
   mediaAssetDetails:[{sceneNumber:Number,path:String,mode:String,sizeBytes:Number,valid:Boolean,generatedAt:Date,reused:Boolean,prompt:String,promptKey:String,imagePromptUsed:String,currentPrompt:String,stale:Boolean,clipPath:String,stockQuery:String,clip:mongoose.Schema.Types.Mixed}],
