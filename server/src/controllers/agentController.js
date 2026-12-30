@@ -24,6 +24,8 @@ export async function generateDaily(req,res,next){try{
   const settings=await getAISettings();
   const job=await enqueueGeneration({
     topic:String(req.body?.topic||'').trim().slice(0,600)||null,
+    // A video format asked for in the dashboard (30 Dec 2026), e.g. from that format's tab.
+    videoFormat:['facts','truths','money','history','quiz'].includes(req.body?.videoFormat)?req.body.videoFormat:undefined,
     seriesId:series._id,
     aiProvider:settings.activeProvider,
     channelProfile,

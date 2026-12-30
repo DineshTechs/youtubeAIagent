@@ -7,12 +7,14 @@ import {buildChannelProfile} from '../channelProfile.js';
 import {recentTopicsFor} from '../trends/trendService.js';
 import {channelInsights} from '../analytics/analyticsService.js';
 import {notify} from '../telegram/notifier.js';
+import {factSettingsOf} from '../../utils/stockClips.js';
 import {needsRefill, remainingTopics, cleanNewTopics, refillInstruction, refilledQueue, REFILL_COUNT, REFILL_WHEN_LEFT, HISTORY_KEEP} from '../../utils/topicQueue.js';
 
 const RETRY_AFTER_MS = 3 * 3600000; // after a failed refill, wait before asking the AI again
 const running = new Set();
 
-export async function refillTopicsIfLow(seriesId, {provider, force = false} = {}) {
+// replace: the new topics take the place of the whole queue (used when the formats change).
+export async function refillTopicsIfLow(seriesId, {provider, force = false, replace = false} = {}) {
   const key = String(seriesId);
   if (running.has(key)) return {skipped: 'already running'};
   running.add(key);
@@ -21,7 +23,8 @@ export async function refillTopicsIfLow(seriesId, {provider, force = false} = {}
     if (!series || series.archived) return {skipped: 'no profile'};
     const profile = buildChannelProfile(series);
     const source = profile.content?.topicSource || 'queue-then-trending';
-    if (!force && !needsRefill(series, {source, facts: profile?.content?.videoStyle === 'facts'})) return {skipped: 'enough topics'};
+    const formats = factSettingsOf(profile).formats;
+    if (!force && !needsRefill(series, {source, facts: true})) return {skipped: 'enough topics'};
     const last = series.topicRefill;
     if (!force && last?.error && Date.now() - new Date(last.at).getTime() < RETRY_AFTER_MS) return {skipped: 'waiting after a failed refill'};
     const left = remainingTopics(series);
@@ -37,15 +40,15 @@ export async function refillTopicsIfLow(seriesId, {provider, force = false} = {}
     let topics = [];
     try {
       const ai = provider || await getActiveProvider();
-      const answer = await ai.generateJson(refillInstruction({language, count: REFILL_COUNT + 5, facts: profile?.content?.videoStyle === 'facts'}), input, 'topic queue refill');
-      topics = cleanNewTopics(answer, {avoid, language, max: REFILL_COUNT});
+      const answer = await ai.generateJson(refillInstruction({language, count: REFILL_COUNT + 5, formats}), input, 'topic queue refill');
+      topics = cleanNewTopics(answer, {avoid, language, max: REFILL_COUNT, formats});
       if (topics.length < REFILL_WHEN_LEFT) throw new Error(`only ${topics.length} usable new topics came back`);
     } catch (e) {
       await Series.updateOne({_id: series._id}, {$set: {topicRefill: {at: new Date(), added: 0, left: left.length, error: String(e.message || e).slice(0, 300)}}});
       notify('topics', {profileId: String(series._id), profileName: series.name, title: 'Topic queue could not be refilled', message: `${left.length} topic(s) left. ${String(e.message || e).slice(0, 300)} It is tried again in 3 hours; you can also add topics in Channel profile → Topic queue.`});
       return {error: e.message, left: left.length};
     }
-    const next = refilledQueue(series, topics);
+    const next = replace ? {topicIdeas: topics, used: []} : refilledQueue(series, topics);
     // Only if nobody changed the queue meanwhile (the other computer, or you in the dashboard).
     const r = await Series.updateOne(
       {_id: series._id, topicIdeas: series.topicIdeas || [], topicCursor: series.topicCursor || 0},

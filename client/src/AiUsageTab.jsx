@@ -89,7 +89,7 @@ export default function AiUsageTab({api, profiles = [], onOpenVideo}) {
         <T head={['AI · model', ...NUM_HEAD]} rows={data.byProvider.map(r => [`${r.provider}${r.model ? ` · ${r.model}` : ''}`, ...nums(r)])}/></section>
 
       <section className="card"><h3>By task</h3>
-        <p className="muted small">Script = writing; Story plan / Quality check / YouTube Skills / Picture plan / Pictures / Picture check / Voice check = the other steps of a video.</p>
+        <p className="muted small">Script = writing; Quality check / YouTube Skills / Picture plan / Pictures / Picture check / Voice check = the other steps of a video.</p>
         <T head={['Task', ...NUM_HEAD]} rows={data.byTask.map(r => [r.task, ...nums(r)])}/></section>
 
       <section className="card"><h3>By profile</h3>

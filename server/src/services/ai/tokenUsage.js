@@ -5,7 +5,7 @@
 //   Gemini                  usageMetadata.promptTokenCount / candidatesTokenCount / thoughtsTokenCount
 // recordTokens() sends a 'usage' event (with the test or job it belongs to); the usage log
 // saves it, the worker writes it into the job log and the Test tab adds it to the test.
-import {aiEvents, progressScope, usageJobScope, studioScope} from './aiEvents.js';
+import {aiEvents, progressScope, usageJobScope} from './aiEvents.js';
 import {textNeurons} from '../../utils/neurons.js';
 
 const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
@@ -32,7 +32,6 @@ export function tokenUsageFrom(raw) {
 // What kind of work a call was, from its label ("Gemini story generation", "Groq yt-seo").
 export function taskOf(label = '') {
   const l = String(label).toLowerCase();
-  if (l.includes('story studio')) return 'Story Studio';
   if (l.includes('story generation')) return 'Script';
   if (l.includes('quality check')) return 'Quality check';
   if (l.includes('visual director')) return 'Picture plan';
@@ -61,9 +60,8 @@ export function recordNeurons({provider = 'Cloudflare Workers AI', model = '', l
 }
 function emitUsage({provider, model, label, input = 0, output = 0, thinking = 0, neurons = 0}) {
   const event = {provider: String(provider || 'AI'), model: String(model || ''), label: String(label || ''), task: taskOf(label), input, output, thinking, neurons: Math.round((Number(neurons) || 0) * 100) / 100, at: new Date()};
-  const testId = progressScope.getStore(); const jobId = usageJobScope.getStore(); const studioId = studioScope.getStore();
+  const testId = progressScope.getStore(); const jobId = usageJobScope.getStore();
   if (testId) event.testId = testId;
-  if (studioId) event.studioId = studioId;
   if (jobId) event.jobId = jobId;
   try { aiEvents.emit('usage', event); } catch (e) { console.error('Token usage event failed:', e.message); }
   return event;

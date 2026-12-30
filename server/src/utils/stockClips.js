@@ -1,3 +1,4 @@
+import {cleanFormats} from './videoFormats.js';
 // Stock video clips for fact videos (28 Dec 2026), the MoneyPrinterTurbo way: every scene
 // gets a real video clip from Pexels or Pixabay found with a short English search phrase.
 // Pure helpers (picking the best file from an API answer); the downloads are in
@@ -10,7 +11,8 @@ export const DEFAULT_FACT_SETTINGS = {
   minClipSeconds: 4,                 // shorter clips are skipped (a clip is looped if shorter than its scene)
   preferPortrait: true,              // vertical clips first; landscape clips are cropped
   aiOnly: false,                     // 28 Dec 2026: no stock search at all, AI pictures for every scene
-  scriptCheck: 'fact'                // 'fact' = AI fact check (default) | 'simple' = MoneyPrinterTurbo way, no AI check
+  scriptCheck: 'fact',               // 'fact' = AI fact check (default) | 'simple' = MoneyPrinterTurbo way, no AI check
+  formats: ['facts']                 // 30 Dec 2026: video formats that take turns (see videoFormats.js)
 };
 export function factSettingsOf(profile = {}) {
   const f = profile?.factVideo || {};
@@ -21,10 +23,11 @@ export function factSettingsOf(profile = {}) {
     minClipSeconds: Math.min(15, Math.max(1, Number(f.minClipSeconds) || DEFAULT_FACT_SETTINGS.minClipSeconds)),
     preferPortrait: f.preferPortrait !== false,
     aiOnly: f.aiOnly === true,
-    scriptCheck: f.scriptCheck === 'simple' ? 'simple' : 'fact'
+    scriptCheck: f.scriptCheck === 'simple' ? 'simple' : 'fact',
+    formats: cleanFormats(f.formats)
   };
 }
-export const isFactStyle = profile => String(profile?.content?.videoStyle || '') === 'facts';
+export const isFactStyle = () => true; // 30 Dec 2026: every video is fact-style
 
 // A search phrase for stock sites: short, English, plain words.
 export function cleanQuery(q) {

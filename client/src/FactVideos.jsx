@@ -13,6 +13,8 @@ const STEPS = [
 ];
 const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 'Pixabay, then Pexels'], ['pexels', 'Pexels only'], ['pixabay', 'Pixabay only'], ['ai', 'AI pictures only (no stock clips)']];
 const NAME = {pexels: 'Pexels', pixabay: 'Pixabay'};
+// 30 Dec 2026: the formats a channel rotates (server: utils/videoFormats.js).
+const FORMATS = [['facts', 'रोचक तथ्य · Amazing facts'], ['truths', 'कड़वे सच · Harsh truths'], ['money', 'पैसे की समझ · Money sense'], ['history', 'भारत का इतिहास · History & why'], ['quiz', 'पहेलियाँ · Riddles & quiz']];
 
 function Check({ok, children}) { return <li className={ok ? 'ok' : 'missing'}><span aria-hidden="true">{ok ? '✓' : '✕'}</span> {children}</li>; }
 
@@ -41,16 +43,22 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   const profile = status?.profiles.find(p => p.id === pid) || null;
   useEffect(() => {
     if (!profile) { setForm(null); return; }
-    setForm({niche: profile.niche || '', videoStyle: profile.videoStyle, sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
+    setForm({niche: profile.niche || '', formats: profile.factVideo?.formats || ['facts'], sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
   }, [pid, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!profile || !form) return;
     setBusy(true); setMsg('');
     try {
-      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, videoStyle: form.videoStyle, factVideo: {...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
+      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, factVideo: {formats: form.formats, ...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
       setMsg('Fact video settings saved for this profile.'); await load();
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  }
+  async function newTopics() {
+    if (!profile || !window.confirm(`Replace ${profile.name}'s whole topic queue with new topics for its formats? The old unused topics are dropped.`)) return;
+    setBusy(true); setMsg('');
+    try { const r = await api(`/facts/profile/${profile.id}/refill`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({replace: true}), timeoutMs: 180000}, 0); setMsg(`${r.added || 0} new topics made for this profile's formats.`); await load(); }
+    catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
   async function runSearch() {
     setBusy(true); setSearch(null);
@@ -85,12 +93,12 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
 
     <section className="card">
       <div className="row spread"><h3>Fact video settings</h3>
-        <select value={pid} onChange={e => setPid(e.target.value)}>{(status?.profiles || []).map(p => <option key={p.id} value={p.id}>{p.name}{p.videoStyle === 'facts' ? ' · fact video' : ' · story video'}</option>)}</select></div>
+        <select value={pid} onChange={e => setPid(e.target.value)}>{(status?.profiles || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       {!form ? <p className="muted">No profiles yet.</p> : <>
         <p className="muted small">Only for <b>{profile.name}</b> ({profile.language}, up to {profile.durationSec} s). Language, length, voice and Telegram stay in <button className="linkish" onClick={() => onOpenProfile?.(profile.id)}>Channel Profiles</button>.</p>
         <div className="formGrid">
-          <label className="field"><span>Video style</span><select value={form.videoStyle} onChange={e => setForm(f => ({...f, videoStyle: e.target.value}))}><option value="facts">Fact video (stock clips)</option><option value="story">Story video (AI pictures)</option></select></label>
-          <label className="field"><span>Niche (what the facts are about)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. Amazing Science facts"/></label>
+          <fieldset className="field wide factFormats"><span>Video formats (they take turns, one per video)</span><div className="row">{FORMATS.map(([k, name]) => <label key={k} className="row small"><input type="checkbox" checked={form.formats.includes(k)} onChange={e => setForm(f => { const next = e.target.checked ? [...f.formats, k] : f.formats.filter(x => x !== k); return {...f, formats: next.length ? FORMATS.map(x => x[0]).filter(x => next.includes(x)) : f.formats}; })}/> {name}</label>)}</div></fieldset>
+          <label className="field"><span>Niche (what the channel is about)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. Amazing Science facts"/></label>
           <label className="field"><span>Script check</span><select value={form.scriptCheck} onChange={e => setForm(f => ({...f, scriptCheck: e.target.value}))}><option value="fact">Fact check (recommended)</option><option value="simple">Simple, like MoneyPrinterTurbo (no AI check)</option></select></label>
           <label className="field"><span>Clip sources (in order)</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
           {form.sources !== 'ai' && <><label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>
@@ -104,7 +112,7 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
               <ul className="factCheckList">{(status?.factCheck || []).map(c => <li key={c.id}><span className={`pill ${c.fails ? 'status-failed' : ''}`}>{c.fails ? 'fails' : 'note'}</span> {c.text}</li>)}</ul>
               <p className="muted small">Story videos (Kalyug) use their own, different story check.</p></>}
         </div>
-        <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save fact video settings'}</button>{msg && <span className="muted small">{msg}</span>}</div>
+        <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save fact video settings'}</button><button className="ghost" onClick={newTopics} disabled={busy} title="Use after changing the formats">New topic queue for these formats</button>{msg && <span className="muted small">{msg}</span>}</div>
       </>}
     </section>
 

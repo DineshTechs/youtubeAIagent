@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {normalizeVisualPlan, castForScene, isCurrentVisualPlan, buildVisualDirectorInstruction, VISUAL_PLAN_VERSION} from '../src/utils/visualPlan.js';
 import {buildSceneImagePrompt} from '../src/utils/imagePrompt.js';
 import {matchBrief, parseMatch, matchRetryPrompt, checkScenePicture, MATCH_PASS_SCORE} from '../src/utils/sceneMatch.js';
-import {sceneCountFor, sceneRule, HOOK_RULE, storyChecklist} from '../src/utils/storyCraft.js';
+import {sceneCountFor, sceneRule, HOOK_RULE} from '../src/utils/storyCraft.js';
 import {scoreHook} from '../src/utils/retention.js';
 import {visionModelFor, compatibleProvider} from '../src/services/ai/openAICompatibleProvider.js';
 import {createFallbackProvider} from '../src/services/ai/textChain.js';
@@ -104,14 +104,12 @@ test('only providers with a picture model offer the picture check; the chain pas
   assert.equal(progress.some(m => /NVIDIA failed/.test(m)), false, 'no "failed" line for a provider that cannot see pictures');
 });
 
-test('more, shorter scenes; a hook under 10 words; the story checklist', () => {
+test('more, shorter scenes; a hook under 10 words', () => {
   assert.deepEqual(sceneCountFor(60), {min: 6, max: 7});
   assert.deepEqual(sceneCountFor(90), {min: 8, max: 9}, 'never more than 9 scenes; min below max');
   assert.deepEqual(sceneCountFor(30), {min: 4, max: 5});
   assert.match(sceneRule(60), /^6-7 scenes/);
   assert.match(HOOK_RULE, /under 10 words/);
-  const list = storyChecklist();
-  for (const s of ['turning point', 'said plainly in one sentence', 'concrete detail', 'practical takeaway', 'correct, commonly accepted meaning', 'grammar or wrong-word']) assert.ok(list.includes(s), s);
   const short = 'कोई आपको बचाने नहीं आएगा, खुद उठो।';
   const long = 'अपमान का असली बदला शोर नहीं, सफलता से मिलता है और यही बात सबको समझनी चाहिए आज।';
   assert.ok(scoreHook(short) > scoreHook(long), 'a short hook scores higher than a long one');

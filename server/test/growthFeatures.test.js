@@ -35,7 +35,7 @@ test('new topics: in the channel script, sensible length, nothing that repeats a
   const out = cleanNewTopics(answer, {avoid: [used], language: 'Hindi'});
   assert.deepEqual(out, ['पैसा उधार देना रिश्ता खोना है — दोस्त को दिए पचास हज़ार और टूटी दोस्ती की कहानी', 'इज़्ज़त कमाई जाती है, माँगी नहीं जाती — नए मैनेजर ने पहले दिन क्या किया']);
   assert.equal(tooSimilar('a b c d', 'x y z w'), false);
-  assert.match(refillInstruction({language: 'Hindi', count: 15}), /Write 15 NEW story topics in Hindi[\s\S]*didWell/);
+  assert.match(refillInstruction({language: 'Hindi', count: 15}), /Write 15 NEW topics in Hindi[\s\S]*didWell/);
 });
 
 test('a refill keeps the unused topics first, adds the new ones, and moves used ones to history', () => {

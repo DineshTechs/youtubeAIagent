@@ -3,24 +3,27 @@
 // script plus the exact problems and fixes only those, keeping the story. The whole quality
 // check then runs again. Used by the worker and the Test AI tab.
 import {expectedWords, scriptJunk} from './scriptShape.js';
+import {formatOf} from './videoFormats.js';
 
-export const REVISION_LABEL = 'story generation revision';
+export const REVISION_LABEL = 'story generation revision'; // label kept: token budgets and usage tasks key on it
 export const POLISH_LABEL = 'story generation improvement';
 // A recheck can find one more small problem: up to two fix rounds, then the script is dropped.
 export const MAX_FIX_ROUNDS = 2;
 
-export function revisionInstruction({language = 'Hindi', maxSeconds = 60, polish = false, facts = false} = {}) {
+// `format` is the video format (videoFormats.js); `facts` is accepted for older callers.
+export function revisionInstruction({language = 'Hindi', maxSeconds = 60, polish = false, format = 'facts', facts} = {}) {
   const words = expectedWords(maxSeconds, language);
+  const f = formatOf(format);
   return [
-    'You are the script editor for a short YouTube story video.',
+    `You are the script editor for a short YouTube ${f.name.toLowerCase()} video.`,
     polish
-      ? 'The script in INPUT passed its quality check, but the reviewer asked for the improvements listed in "problems". Make every one of them with the smallest changes that do it; when a note asks for the story to prove its lesson, change the turning point so it is caused by the choice or habit the lesson is about.'
+      ? 'The script in INPUT passed its quality check, but the reviewer asked for the improvements listed in "problems". Make every one of them with the smallest changes that do it.'
       : 'The script in INPUT failed its quality check for the reasons listed in "problems". Fix every listed problem with the smallest changes that do it.',
-    `Keep everything that already works: the same story, people, facts, numbers, language (${language}), scene order, and each scene's visualPrompt (change a visualPrompt only if that scene's subject or action changes). Do not shorten scenes that have no problem.`,
-    facts ? "Rules the fixed script must follow: the hook is said as the first words of scene 1; every fact is true and well established (never invent numbers, dates, names or studies; say 'scientists believe' when unsure); each fact is explained with why or how it happens and an everyday comparison, in connected spoken sentences; nothing is said twice in a row; the most surprising fact comes last. Keep every scene's stockQuery (2-4 plain English words for real stock footage) and fix it if it no longer fits the scene." :'Rules the fixed script must follow: the hook is said as the first words of scene 1 and is never repeated or reworded right after it (not in the next sentence or the next scene); bringing it back at the end as the moral of the story is good, so keep such a callback; the core truth or lesson is said plainly in exactly one sentence; every scene is told in connected spoken sentences that explain what happens, why, and how the person feels (not notes); the last scene gives a practical takeaway; no idea or sentence is said twice.',
-    'When a problem asks for more length or explanation, tell the same story more fully: add what people feel and why they act that way, especially in a scene that explains WHY it happens; never pad or repeat.',
+    `Keep everything that already works: the same topic, points, facts, numbers, language (${language}), scene order, and each scene's visualPrompt (change a visualPrompt only if that scene's subject changes). Do not shorten scenes that have no problem.`,
+    `Rules the fixed script must follow: the hook is said as the first words of scene 1; ${f.rule()}. Keep every scene's stockQuery (2-4 plain English words) and fix it if it no longer fits the scene.`,
+    'When a problem asks for more length or explanation, explain the same points more fully (why it happens, an everyday example); never pad or repeat.',
     `Keep the whole narration within ${maxSeconds} seconds (about ${words} spoken words at most).`,
-    `Return ONLY JSON: {"hook": string, "scenes": [{"sceneNumber": number, "durationSec": number, "narration": string, "visualPrompt": string, "onScreenText": string${facts ? ', "stockQuery": string' : ''}}]} with every scene of the fixed script, in order.`
+    `Return ONLY JSON: {"hook": string, "scenes": [{"sceneNumber": number, "durationSec": number, "narration": string, "visualPrompt": string, "onScreenText": string, "stockQuery": string}]} with every scene of the fixed script, in order.`
   ].join('\n');
 }
 
@@ -48,10 +51,10 @@ export function applyRevision(story = {}, answer = {}) {
 }
 
 // Asks the AI for the fixed script. Returns {revised, story, why}; the caller checks it again.
-export async function reviseScript({provider, story, problems, language, maxSeconds, polish = false, facts = false}) {
+export async function reviseScript({provider, story, problems, language, maxSeconds, polish = false, format = 'facts'}) {
   if (typeof provider?.generateJson !== 'function') return {revised: false, story, why: 'this AI cannot fix scripts'};
   let answer;
-  try { answer = await provider.generateJson(revisionInstruction({language, maxSeconds, polish, facts}), revisionInput(story, problems), polish ? POLISH_LABEL : REVISION_LABEL); }
+  try { answer = await provider.generateJson(revisionInstruction({language, maxSeconds, polish, format}), revisionInput(story, problems), polish ? POLISH_LABEL : REVISION_LABEL); }
   catch (e) { return {revised: false, story, why: `could not fix it (${String(e?.message || e).slice(0, 200)})`}; }
   const r = applyRevision(story, answer);
   if (!r.ok) return {revised: false, story, why: r.why};
@@ -68,10 +71,10 @@ export function revisionRecheck(problems = []) {
 // lesson the story does not prove, no consequence) gets one improvement round. The improved
 // script is kept only if it passes its check again; otherwise the passed one is used as it was.
 // check(story, focus) runs the quality check; after(story) re-applies the hook and closing line.
-export async function polishScript({provider, story, qa, language, maxSeconds, check, after, facts = false}) {
+export async function polishScript({provider, story, qa, language, maxSeconds, check, after, format = 'facts'}) {
   const notes = (qa?.notes || []).map(n => String(n || '').trim()).filter(Boolean).slice(0, 8);
   if (!qa?.pass || !notes.length) return {polished: false, story, qa, notes, why: 'nothing to improve'};
-  const rev = await reviseScript({provider, story, problems: notes, language, maxSeconds, polish: true, facts});
+  const rev = await reviseScript({provider, story, problems: notes, language, maxSeconds, polish: true, format});
   if (!rev.revised) return {polished: false, story, qa, notes, why: rev.why};
   if (after) after(rev.story);
   let again;

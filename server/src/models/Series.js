@@ -30,6 +30,8 @@ const schema = new mongoose.Schema({
   dailyReport: { type: mongoose.Schema.Types.Mixed, default: null },   // {lastDay, lastViews, lastSubs, sentAt}
   commentsSync: { type: mongoose.Schema.Types.Mixed, default: null },  // {at, found, drafted, error}
   topicCursor: { type: Number, default: 0 },
+  // Which video format comes next when the profile rotates formats (30 Dec 2026).
+  formatCursor: { type: Number, default: 0 },
   // A queued topic whose script failed once is kept for one more try ({cursor, fails, reason, at}).
   topicRetry: { type: mongoose.Schema.Types.Mixed, default: null },
   // Deleted profiles that still have videos are archived (hidden), so older

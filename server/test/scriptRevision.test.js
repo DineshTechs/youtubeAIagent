@@ -11,16 +11,14 @@ const PROBLEMS = ['Missing explicit harsh truth statement in one sentence', 'Rep
 
 test('the script AI is told the quality rules up front', () => {
   const r = sceneRule(60);
-  assert.match(r, /never repeat or reword it right after it \(not in the next sentence or the next scene\)/);
-  assert.match(r, /bringing the hook back at the end as the moral of the story is good and allowed/);
-  assert.match(r, /state the core truth or lesson plainly in exactly one sentence/);
-  assert.match(r, /end with a practical takeaway/);
+  assert.match(r, /Never say the same line or idea twice in a row/);
+  assert.match(r, /never invent numbers/);
 });
 
 test('the fix request names the problems and asks to keep the story', () => {
   const ins = revisionInstruction({language: 'Hindi', maxSeconds: 60});
   assert.match(ins, /Fix every listed problem with the smallest changes/);
-  assert.match(ins, /Keep everything that already works: the same story/);
+  assert.match(ins, /Keep everything that already works: the same topic/);
   assert.match(ins, /about 138 spoken words at most/);
   const input = revisionInput(STORY, PROBLEMS);
   assert.deepEqual(input.problems, PROBLEMS);
@@ -61,22 +59,6 @@ test('reviseScript asks the AI once; an unusable or failed answer keeps the old 
 });
 
 import {polishScript, POLISH_LABEL, revisionInstruction as ri2} from '../src/utils/scriptRevision.js';
-import {storyChecklist as sc2, STORY_SHAPE as SS2, NARRATION_RULE as NR2, HOOK_RULE as HR2} from '../src/utils/storyCraft.js';
-
-test('28 Dec: the story must prove its lesson, hook must make viewers curious, few numbers, a consequence', () => {
-  const c = sc2();
-  assert.match(c, /\(i\) the lesson FOLLOWS FROM THE STORY/);
-  assert.match(c, /Set "pass" to false if \(b\), \(d\), \(e\), \(f\), \(g\), \(i\), \(m\), \(n\), \(o\) or \(p\) fails/);
-  assert.match(c, /\(j\), \(k\), \(l\), \(q\), \(r\) or \(s\) is weak, write a note/);
-  assert.match(c, /give 100 only when there are no notes/);
-  assert.match(SS2, /CAUSED by the choice, habit or mistake the lesson is about/);
-  assert.match(SS2, /\(5\) what it cost them/);
-  assert.match(NR2, /at most two numbers/);
-  assert.match(HR2, /makes the viewer want to know what happened/);
-  assert.match(ri2({polish: true}), /passed its quality check, but the reviewer asked/);
-  assert.match(ri2({}), /failed its quality check/);
-});
-
 const POLISH_LINES = ['राजेश के पास पैसे थे, फिर भी उसका सपना टूट गया, और इसकी वजह कोई और नहीं बल्कि वह खुद था।',
   'दृश्य दो में राजेश एक छोटे शहर का डिज़ाइनर था, जो हर शाम दोस्तों से कहता कि अगले साल अपना स्टूडियो खोलेगा।',
   'उसका दोस्त अमन उसी समय से छोटे छोटे काम लेने लगा, क्योंकि उसे पता था कि ग्राहक धीरे धीरे बनते हैं।',

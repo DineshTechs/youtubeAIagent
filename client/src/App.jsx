@@ -3,7 +3,7 @@ import {redactDeep,redactText,safeFileStem} from './redact.js';
 import AiTest from './AiTest.jsx';
 import FactVideos from './FactVideos.jsx';
 import AiUsageTab from './AiUsageTab.jsx';
-import StoryStudio from './StoryStudio.jsx';
+import FormatTab from './FormatTab.jsx';
 import AiUsageCard, {VideoAiUsage} from './AiUsageCard.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
@@ -330,8 +330,11 @@ const NAV=[
   ['videos','Videos','Review, approve and manage videos'],
   ['profiles','Channel Profiles','Who each channel is for and how it sounds'],
   ['test','Test AI','Try the script, picture and voice AIs'],
-  ['studio','Story Studio','Hindi short stories: write, check, edit, export'],
-  ['facts','Fact Videos','Stock-clip fact videos (MoneyPrinterTurbo approach)'],
+  ['facts','Fact Videos','Settings for every format: pictures, formats per channel, checks'],
+  ['truths','कड़वे सच','Harsh truths about people, relationships and respect'],
+  ['money','पैसे की समझ','Everyday money sense, scams and EMIs'],
+  ['history','इतिहास और क्यों','India history and why things are the way they are'],
+  ['quiz','पहेलियाँ','Riddles and quizzes with a countdown'],
   ['usage','AI Usage','Tokens and Cloudflare neurons, per video and per day'],
   ['analytics','Analytics','Production overview'],
   ['settings','Settings','Providers, output, quality and storage']
@@ -341,8 +344,11 @@ const NAV_ICONS={
   videos:'M4 6h11v12H4zM15 10l5-3v10l-5-3',
   profiles:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
   test:'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9',
-  studio:'M5 4h10l4 4v12H5zM15 4v4h4M8 12h8M8 16h5',
   facts:'M4 5h16v12H4zM10 9l5 3-5 3zM8 21h8',
+  truths:'M12 3l9 16H3zM12 10v4M12 17v.5',
+  money:'M12 3v18M17 7H9.5a2.5 2.5 0 0 0 0 5h5a2.5 2.5 0 0 1 0 5H6',
+  history:'M4 21h16M6 21V10M10 21V10M14 21V10M18 21V10M3 10l9-6 9 6z',
+  quiz:'M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V15M12 18v.5M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
   usage:'M4 20V10M10 20V4M16 20v-7M22 20H2',
   analytics:'M5 19V11M12 19V5M19 19v-6',
   settings:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .3-1.4-1.4.3-2-3-1-1 2h-2l-1-2-3 1 .3 2L5.8 7.3 4 7l-1 3 2 1v2l-2 1 1 3 2-.3 1.4 1.4-.3 2 3 1 1-2h2l1 2 3-1-.3-2 1.4-1.4 2 .3 1-3-2-1z'
@@ -396,7 +402,7 @@ function formFromSeries(x){
     voiceStyle:cp.narration?.voiceStyle||'Natural, clear and engaging',
     durationSec:Number(cp.content?.durationSec)||55,
     hookStyle:cp.content?.hookStyle||'Curiosity',
-    videoStyle:cp.content?.videoStyle==='facts'?'facts':'story',
+    videoStyle:'facts',
     factSources:Array.isArray(cp.factVideo?.sources)&&cp.factVideo.sources.length?cp.factVideo.sources.join(','):'pexels,pixabay',factAiFallback:cp.factVideo?.aiFallback!==false,factMinClip:Number(cp.factVideo?.minClipSeconds)||4,factPortrait:cp.factVideo?.preferPortrait!==false,
     topicSource:['queue-then-trending','trending','queue'].includes(cp.content?.topicSource)?cp.content.topicSource:'queue-then-trending',trendRegion:/^[A-Z]{2}$/.test(cp.content?.trendRegion||'')?cp.content.trendRegion:'IN',
     callToAction:cp.content?.callToAction&&cp.content.callToAction!=='Natural and relevant to the channel'?cp.content.callToAction:'',
@@ -667,7 +673,7 @@ function App(){
  const [ai,setAi]=useState(null),[aiBusy,setAiBusy]=useState(false),[aiMsg,setAiMsg]=useState(''),[aiSavedAt,setAiSavedAt]=useState(null);
  const [seriesList,setSeriesList]=useState([]),[selectedSeriesId,setSelectedSeriesId]=useState(''),[seriesForm,setSeriesForm]=useState({...DEFAULT_PROFILE_FORM});
  const [genSeriesId,setGenSeriesId]=useState('');
- const [tgForm,setTgForm]=useState({botToken:'',enabled:false,commandsEnabled:false,chats:[],events:{},sendVideoOnReady:true,reportTime:'20:00',approvePlans:false,planWaitMinutes:20}),[tgMsg,setTgMsg]=useState(''),[tgBusy,setTgBusy]=useState(false),[tgFound,setTgFound]=useState(null),[tgManual,setTgManual]=useState(''),[tgCopyFrom,setTgCopyFrom]=useState('');
+ const [tgForm,setTgForm]=useState({botToken:'',enabled:false,commandsEnabled:false,chats:[],events:{},sendVideoOnReady:true,reportTime:'20:00'}),[tgMsg,setTgMsg]=useState(''),[tgBusy,setTgBusy]=useState(false),[tgFound,setTgFound]=useState(null),[tgManual,setTgManual]=useState(''),[tgCopyFrom,setTgCopyFrom]=useState('');
  const [trendIdeas,setTrendIdeas]=useState(null),[trendBusy,setTrendBusy]=useState(false),[trendMsg,setTrendMsg]=useState('');
  const [textModelList,setTextModelList]=useState({provider:'',models:[],msg:''});
  const [restartNeeded,setRestartNeeded]=useState(false);
@@ -746,7 +752,7 @@ function App(){
    // Merge into the existing saved profile so research-derived fields are kept.
    const channelProfile={...existing,version:1,channelName:f.name||'YouTube Channel',niche:f.niche,language:f.language||'English',
      audience:{...(existing.audience||{}),description:f.targetAge||'General audience',knowledgeLevel:existing.audience?.knowledgeLevel||'general'},
-     content:{...(existing.content||{}),primaryFormat:f.contentFormat||'Explainer',tone:f.tone||'Engaging and informative',hookStyle:f.hookStyle||'Curiosity',durationSec:Number(f.durationSec)||55,storytellingApproach:existing.content?.storytellingApproach||'Clear and niche-appropriate',callToAction:f.callToAction.trim(),topicSource:f.topicSource,trendRegion:f.trendRegion,videoStyle:f.videoStyle==='facts'?'facts':'story'},
+     content:{...(existing.content||{}),primaryFormat:f.contentFormat||'Explainer',tone:f.tone||'Engaging and informative',hookStyle:f.hookStyle||'Curiosity',durationSec:Number(f.durationSec)||55,storytellingApproach:existing.content?.storytellingApproach||'Clear and niche-appropriate',callToAction:f.callToAction.trim(),topicSource:f.topicSource,trendRegion:f.trendRegion,videoStyle:'facts'},
      factVideo:{...(existing.factVideo||{}),sources:String(f.factSources||'pexels,pixabay').split(',').filter(Boolean),aiFallback:f.factAiFallback!==false,minClipSeconds:Number(f.factMinClip)||4,preferPortrait:f.factPortrait!==false},
      visual:{...(existing.visual||{}),style:f.visualStyle||'Cinematic, high-quality visuals',aspectRatio:f.aspectRatio||'9:16',avoidTextInImages:true,subtitleSafeArea:true,subtitles:f.subtitles,subtitlePosition:f.subtitlePosition},
      narration:{...(existing.narration||{}),voiceStyle:f.voiceStyle||'Natural, clear and engaging',language:f.language||'English',voices:f.voices||{},gender:f.narratorGender||''},
@@ -890,8 +896,8 @@ function App(){
  // Per-profile Telegram notifications (token is write-only, saved separately).
  const tgAcc={...EMPTY_TG,...(editSeries?.telegram||{})};
  const tgKey=`${selectedSeriesId}|${JSON.stringify(editSeries?.telegram||{})}`;
- useEffect(()=>{setTgForm({botToken:'',enabled:Boolean(tgAcc.enabled),commandsEnabled:Boolean(tgAcc.commandsEnabled),chats:tgAcc.chats||[],events:{...tgAcc.events},sendVideoOnReady:tgAcc.sendVideoOnReady!==false,reportTime:tgAcc.reportTime||'20:00',approvePlans:Boolean(tgAcc.approvePlans),planWaitMinutes:tgAcc.planWaitMinutes||20});},[tgKey]);
- const tgDirty=Boolean(selectedSeriesId)&&(Boolean(tgForm.botToken.trim())||tgForm.enabled!==Boolean(tgAcc.enabled)||tgForm.commandsEnabled!==Boolean(tgAcc.commandsEnabled)||tgForm.sendVideoOnReady!==(tgAcc.sendVideoOnReady!==false)||JSON.stringify(tgForm.chats)!==JSON.stringify(tgAcc.chats||[])||JSON.stringify(tgForm.events)!==JSON.stringify(tgAcc.events||{})||tgForm.reportTime!==(tgAcc.reportTime||'20:00')||tgForm.approvePlans!==Boolean(tgAcc.approvePlans)||Number(tgForm.planWaitMinutes)!==Number(tgAcc.planWaitMinutes||20));
+ useEffect(()=>{setTgForm({botToken:'',enabled:Boolean(tgAcc.enabled),commandsEnabled:Boolean(tgAcc.commandsEnabled),chats:tgAcc.chats||[],events:{...tgAcc.events},sendVideoOnReady:tgAcc.sendVideoOnReady!==false,reportTime:tgAcc.reportTime||'20:00'});},[tgKey]);
+ const tgDirty=Boolean(selectedSeriesId)&&(Boolean(tgForm.botToken.trim())||tgForm.enabled!==Boolean(tgAcc.enabled)||tgForm.commandsEnabled!==Boolean(tgAcc.commandsEnabled)||tgForm.sendVideoOnReady!==(tgAcc.sendVideoOnReady!==false)||JSON.stringify(tgForm.chats)!==JSON.stringify(tgAcc.chats||[])||JSON.stringify(tgForm.events)!==JSON.stringify(tgAcc.events||{})||tgForm.reportTime!==(tgAcc.reportTime||'20:00'));
  const tgSources=seriesList.filter(x=>String(x._id)!==String(selectedSeriesId)&&x.telegram?.hasToken);
  async function tgCall(path,opts,okMsg){setTgBusy(true);setTgMsg('');try{const j=await apiJson(`/telegram/${selectedSeriesId}${path}`,opts,0);if(okMsg)setTgMsg(typeof okMsg==='function'?okMsg(j):okMsg);return j;}catch(e){setTgMsg(e.message);return null;}finally{setTgBusy(false)}}
  async function saveTelegram(){const j=await tgCall('',json('PUT',{...tgForm,botToken:tgForm.botToken.trim()||undefined}),j=>`Telegram settings saved${j.botUsername?` for @${j.botUsername}`:''}.`);if(j)await loadSeries();}
@@ -1021,11 +1027,10 @@ function App(){
          <div className="formSection"><h4>Identity</h4><div className="formGrid">
            <Field label="Channel name"><input value={seriesForm.name} onChange={e=>setF('name',e.target.value)} placeholder="e.g. Motivation Shorts Hindi"/></Field>
            <Field label="Niche"><input value={seriesForm.niche} onChange={e=>setF('niche',e.target.value)} placeholder="e.g. Motivation, technology, finance…"/></Field>
-           <Field label="Video style" hint="Story: an AI-written story with AI pictures. Fact video: facts with real stock video clips (Pexels / Pixabay), like MoneyPrinterTurbo."><select value={seriesForm.videoStyle} onChange={e=>setF('videoStyle',e.target.value)}><option value="story">Story video (AI pictures)</option><option value="facts">Fact video (stock clips)</option></select></Field>
            <Field label="Premise" wide><textarea rows="2" value={seriesForm.premise} onChange={e=>setF('premise',e.target.value)} placeholder="What is this channel about, and what should every video deliver?"/></Field>
            <Field label="Target audience"><input value={seriesForm.targetAge} onChange={e=>setF('targetAge',e.target.value)} placeholder="e.g. Young adults 18–30"/></Field>
          </div></div>
-         {seriesForm.videoStyle==='facts'&&<div className="formSection"><h4>Fact video settings</h4><p className="muted small">Clip sources, AI-picture fallback and everything else about fact videos are in the <button className="linkish" onClick={()=>setTab('facts')}>Fact Videos</button> tab.</p></div>}
+         <div className="formSection"><h4>Video formats</h4><p className="muted small">Which formats this channel makes (they take turns), pictures and the script check are in the <button className="linkish" onClick={()=>setTab('facts')}>Fact Videos</button> tab; each format has its own tab too.</p></div>
          <div className="formSection"><h4>Every video</h4><p className="muted small">These are used for every generated video — no per-video overrides.</p><div className="formGrid four">
            <Field label="Language" hint={seriesForm.language==='Hindi'?(ai?.media?.ttsHindi?.[ttsProvider]===false?`⚠ Your narration provider (${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider}) is English-only — choose a 🇮🇳 Hindi provider in Settings → Providers.`:`Narration: ${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider} (speaks Hindi)`):''}><select value={seriesForm.language} onChange={e=>setF('language',e.target.value)}><option value="English">English</option><option value="Hindi">Hindi (हिन्दी)</option></select></Field>
            <Field label="Format"><select value={seriesForm.contentFormat} onChange={e=>setF('contentFormat',e.target.value)}>{[...new Set([seriesForm.contentFormat,...FORMAT_OPTIONS])].filter(Boolean).map(x=><option key={x}>{x}</option>)}</select></Field>
@@ -1162,8 +1167,6 @@ function App(){
            <h5 className="subHead">Send updates for</h5>
            <div className="toggleGrid">{(tgAcc.eventCatalog||[]).map(ev=><Toggle key={ev.id} checked={Boolean(tgForm.events[ev.id])} onChange={v=>setTgForm(f=>({...f,events:{...f.events,[ev.id]:v}}))} label={`${ev.icon} ${ev.label}`}/>)}
              <Toggle checked={tgForm.sendVideoOnReady} onChange={v=>setTgForm(f=>({...f,sendVideoOnReady:v}))} label="Attach the video when it is ready" hint="Up to 50 MB (Telegram bot limit); otherwise a text message is sent."/></div>
-           <Toggle checked={tgForm.approvePlans} onChange={v=>setTgForm(f=>({...f,approvePlans:v}))} label="Approve story plans" hint="Before a video is made, its story plan (hook, mistake, consequence, lesson, scenes) comes to Telegram with Use / Another plan / Skip. Needs bot commands on."/>
-           {tgForm.approvePlans&&<Field label="Wait for my answer (minutes)" hint="With no answer in time, the plan is used, so Autopilot keeps its schedule."><input type="number" min="2" max="180" value={tgForm.planWaitMinutes} onChange={e=>setTgForm(f=>({...f,planWaitMinutes:Number(e.target.value)||20}))}/></Field>}
            {tgForm.events.dailyReport&&<Field label="Daily report time" hint="In this profile's time zone. You can also send /reporttime 8:30 pm to the bot."><input type="time" value={tgForm.reportTime} onChange={e=>setTgForm(f=>({...f,reportTime:e.target.value||'20:00'}))}/></Field>}
            <div className="row wrap">
              <button onClick={saveTelegram} disabled={tgBusy||!tgDirty}>{tgBusy?'Working…':'Save Telegram settings'}</button>
@@ -1191,7 +1194,7 @@ function App(){
    </div>}
 
    {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
-   {tab==='studio'&&<StoryStudio api={apiJson} apiBase={API} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
+   {['truths','money','history','quiz'].includes(tab)&&<FormatTab key={tab} api={apiJson} formatKey={tab} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='usage'&&<AiUsageTab api={apiJson} profiles={seriesList} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='facts'&&<FactVideos api={async(path,opts,r)=>{const j=await apiJson(path,opts,r);if(opts?.method==='PUT')await loadSeries();return j;}} storageBase={STORAGE} onOpenKeys={()=>{setTab('settings');setSettingsTab('providers')}} onOpenProfile={id=>id?editProfile(id):newProfile()} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='analytics'&&<div className="stack">

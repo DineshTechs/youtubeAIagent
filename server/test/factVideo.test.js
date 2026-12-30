@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {pexelsCandidates, pixabayCandidates, pickClip, queryLadder, cleanQuery, factSettingsOf, isFactStyle} from '../src/utils/stockClips.js';
 import {sceneRule, qaPack, applyQaChecks, isFactProfile} from '../src/utils/storyCraft.js';
-import {exampleDirective} from '../src/utils/storyExamples.js';
 import {refillInstruction, needsRefill} from '../src/utils/topicQueue.js';
 import {buildChannelProfile} from '../src/services/channelProfile.js';
 
@@ -32,20 +31,18 @@ test('fact profiles have their own settings, script rules and check', () => {
   const series = {name: 'Science', niche: 'Amazing Science facts', language: 'Hindi', channelProfile: {content: {videoStyle: 'facts', durationSec: 90}, factVideo: {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6}}};
   const p = buildChannelProfile(series);
   assert.equal(p.content.videoStyle, 'facts'); assert.ok(isFactProfile(p)); assert.ok(isFactStyle(p));
-  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false, scriptCheck: 'fact'});
+  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false, scriptCheck: 'fact', formats: ['facts']});
   assert.equal(factSettingsOf({factVideo: {aiOnly: true}}).aiOnly, true, '"AI pictures only"');
-  assert.equal(buildChannelProfile({name: 'K'}).content.videoStyle, 'story');
   assert.deepEqual(factSettingsOf({}).sources, ['pexels', 'pixabay']);
-  const rule = sceneRule(90, {facts: true});
+  const rule = sceneRule(90, {format: 'facts'});
   assert.match(rule, /4-6 amazing facts/); assert.match(rule, /"stockQuery"/); assert.match(rule, /never invent numbers/);
   assert.doesNotMatch(rule, /at most two numbers/);
   const pack = qaPack(p);
-  assert.match(pack.checklist, /every fact is TRUE/);
+  assert.match(pack.checklist, /Every fact is TRUE/);
   const qa = applyQaChecks({checks: {a: 'fail', g: 'weak'}, pass: true, score: 95, notes: ['scene 3: the number is invented']}, pack);
   assert.equal(qa.pass, false); assert.equal(qa.score, 69);
   assert.equal(applyQaChecks({checks: {g: 'weak'}, pass: true, score: 100, notes: ['scene 2: add a stockQuery']}, pack).pass, true);
-  assert.equal(exampleDirective(p), '', 'no story examples for fact videos');
-  assert.match(refillInstruction({facts: true}), /fact channel/);
+  assert.match(refillInstruction({formats: ['facts']}), /Amazing facts|amazing facts/);
   assert.equal(needsRefill({topicIdeas: [], topicHistory: []}, {facts: true}), true, 'a new fact profile gets its first topics');
   assert.equal(needsRefill({topicIdeas: [], topicHistory: []}, {}), false);
 });
@@ -53,9 +50,8 @@ test('fact profiles have their own settings, script rules and check', () => {
 import {revisionInstruction, applyRevision} from '../src/utils/scriptRevision.js';
 import {FACT_CHECK_LABELS, FACT_POINTS, FACT_FAIL_POINTS} from '../src/utils/storyCraft.js';
 test('fact videos: their own fix rules, search words kept, simple (MoneyPrinterTurbo) check option', () => {
-  const f = revisionInstruction({facts: true});
-  assert.match(f, /every fact is true and well established/); assert.match(f, /stockQuery/); assert.doesNotMatch(f, /core truth or lesson/);
-  assert.match(revisionInstruction({}), /core truth or lesson/);
+  const f = revisionInstruction({format: 'facts'});
+  assert.match(f, /well-established facts/); assert.match(f, /stockQuery/); assert.doesNotMatch(f, /core truth or lesson/);
   const r = applyRevision({scenes: [{sceneNumber: 1, narration: 'a', stockQuery: 'octopus underwater'}]}, {scenes: [{sceneNumber: 1, narration: 'b'}]});
   assert.equal(r.story.scenes[0].stockQuery, 'octopus underwater', 'kept when the fix leaves it out');
   assert.equal(applyRevision({scenes: [{sceneNumber: 1, narration: 'a', stockQuery: 'x'}]}, {scenes: [{sceneNumber: 1, narration: 'b', stockQuery: 'deep sea'}]}).story.scenes[0].stockQuery, 'deep sea');

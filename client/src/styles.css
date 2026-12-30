@@ -583,44 +583,15 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .usageTable td:not(:first-child),.usageTable th:not(:first-child){white-space:nowrap}
 @media (max-width:700px){.usageDay{grid-template-columns:1fr}}
 
-/* Hindi Story Studio (30 Dec 2026) */
-.studio a.button{display:inline-flex;align-items:center;text-decoration:none;font-weight:600;border-radius:var(--radiusSm)}
-.studio a.button.ghost{background:var(--surface3);color:var(--text);border:1px solid var(--border2);padding:5px 10px;font-size:12.5px}
-.studio a.button.ghost:hover{background:#3a3a3a}
-.studioViews,.studioSections{display:flex;gap:6px;flex-wrap:wrap}
-.studioSections{margin:14px 0 4px;border-bottom:1px solid var(--border);padding-bottom:10px}
-.studioLayout{display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:16px;align-items:start}
-.studioMsg{margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--infoSoft);color:var(--text)}
-.studioMsg.bad{background:var(--badSoft)} .studioMsg.warn{background:var(--warnSoft)}
-.studioFilters{margin:8px 0}.studioFilters select{width:auto;max-width:140px}
-.studioList{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:560px;overflow:auto}
-.studioItem{display:grid;gap:4px;width:100%;text-align:left;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-weight:500;white-space:normal}
-.studioItem:hover{background:var(--surface3)} .studioItem.active{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.studioItem b{font-weight:600}
-.studioTitle{display:grid;gap:6px;flex:1;min-width:240px}.studioTitle input{font-size:17px;font-weight:650}
-.studioStages{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px}
-.studioStage{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--surface3);color:var(--muted)}
-.studioStage.done{background:var(--goodSoft);color:var(--good)} .studioStage.failed{background:var(--badSoft);color:var(--bad)} .studioStage.running{background:var(--infoSoft);color:var(--info)}
-.studioStages select{width:auto}
-.studioSection{display:grid;gap:10px;padding-top:6px}
-.studioDl{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0}.studioDl dt{color:var(--muted);font-size:12.5px;font-weight:600}.studioDl dd{margin:0}
-.studioBeats{margin:0;padding-left:20px;display:grid;gap:6px}
-.studioPara{display:grid;gap:4px}.studioPara textarea{font-size:15px;line-height:1.7}
-.studioScores{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 16px}
-.studioScore{display:grid;grid-template-columns:110px 1fr 32px;gap:8px;align-items:center;font-size:12.5px}
-.studioBar{height:8px;background:var(--surface3);border-radius:99px;overflow:hidden}.studioBar i{display:block;height:100%}
-.studioBar i.good{background:var(--good)}.studioBar i.warn{background:var(--warn)}.studioBar i.bad{background:var(--bad)}
-.studioIssues{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13px}.studioIssues li.bad{color:var(--bad)}
-.studio .good{color:var(--good)} .studio .warnText{color:var(--warn)} .studio .bad{color:var(--bad)}
-.studioChar{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px}.studioChar legend{font-weight:600;padding:0 6px}
-.studioScenes{margin:0;padding-left:0;list-style:none;display:grid;gap:10px}.studioScenes li{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
-.studioLog{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px;max-height:380px;overflow:auto}.studioLog li.error{color:var(--bad)}.studioLog li.warning{color:var(--warn)}
-.studioSend{margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:6px}
-.studioCatalog{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
-.studioCatalog li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
-.studioCatalog li.archived{opacity:.55}
-.studioEdit{margin-top:10px;padding:12px;border:1px solid var(--border2);border-radius:10px;display:grid;gap:10px}
-.studioBeatEdit input:first-child{max-width:180px}
-.studioStageTable select,.studioStageTable input[type=text],.studioStageTable input:not([type]){min-width:140px}
-@media (max-width:1100px){.studioLayout{grid-template-columns:1fr}}
-@media (max-width:700px){.studioDl{grid-template-columns:1fr}.studioScore{grid-template-columns:90px 1fr 28px}}
+
+/* Format tabs (30 Dec 2026) */
+.formatTab h2 .muted{font-weight:500}
+.formatMsg{margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--infoSoft)}
+.formatGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.formatList{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.formatList li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
+.formatTopics{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;font-size:13px}
+.formatChecks{margin:6px 0 0;padding-left:0;list-style:none;display:grid;gap:6px;font-size:13px}
+.formatChecks .pill{margin-left:6px}
+.factFormats{border:0;padding:0;margin:0}.factFormats .row{gap:14px}
+@media (max-width:900px){.formatGrid{grid-template-columns:1fr}}

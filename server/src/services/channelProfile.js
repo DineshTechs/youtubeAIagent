@@ -1,6 +1,4 @@
-import {planDirective} from '../utils/storyPlan.js';
 import {factSettingsOf} from '../utils/stockClips.js';
-import {exampleDirective} from '../utils/storyExamples.js';
 import {characterDirectives} from '../utils/characterRules.js';
 import {retentionDirectives} from '../utils/retention.js';
 import {searchTitleDirective} from '../utils/searchTitle.js';
@@ -77,17 +75,13 @@ export function profileDirectives(profile={}){
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
   // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).
   if(Array.isArray(profile?.scriptFeedback)&&profile.scriptFeedback.length)out.push(`The previous draft of this script was rejected because: ${profile.scriptFeedback.join('; ')}. Write every scene as full spoken sentences (no headings or fragments), reach the requested length, and never repeat a sentence.`);
-  const depth=depthDirectives(profile?.scriptTarget);
+  // Quiz videos (30 Dec 2026) follow their own scene layout: only the length limit applies.
+  const depth=profile?.content?.factFormat==='quiz'?depthDirectives(profile?.scriptTarget).split(' EXPLAIN, do not just state.')[0]:depthDirectives(profile?.scriptTarget);
   if(depth)out.push(depth);
   const ch=characterDirectives(profile?.characters);
   if(ch)out.push(ch);
   const r=retentionDirectives(profile?.retention);
   if(r)out.push(r);
   out.push(searchTitleDirective());
-  // 28 Dec 2026: the story is planned first; the writer gets the plan and two example scripts.
-  const plan=planDirective(profile?.storyPlan);
-  if(plan)out.push(plan);
-  const ex=exampleDirective(profile);
-  if(ex)out.push(ex);
   return out.join(' ');
 }

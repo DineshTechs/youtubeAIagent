@@ -12,13 +12,16 @@ import {searchStock} from '../services/media/stockVideo.js';
 import {cleanQuery, factSettingsOf, STOCK_SOURCES} from '../utils/stockClips.js';
 import {remainingTopics} from '../utils/topicQueue.js';
 import {FACT_CHECK_LABELS} from '../utils/storyCraft.js';
+import {FORMATS, FORMAT_KEYS, topicFormat} from '../utils/videoFormats.js';
+import Story from '../models/Story.js';
+import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 
 const r = Router();
 const isId = v => /^[a-f0-9]{24}$/i.test(String(v || ''));
 
 function profileRow(s) {
   const p = buildChannelProfile(s);
-  return {id: String(s._id), name: s.name, niche: p.niche, language: p.language, durationSec: p.content.durationSec, videoStyle: p.content.videoStyle, factVideo: p.factVideo,
+  return {id: String(s._id), name: s.name, niche: p.niche, language: p.language, durationSec: p.content.durationSec, videoStyle: 'facts', factVideo: p.factVideo,
     topicsLeft: remainingTopics(s).length, youtube: Boolean(publicAccount(s.youtubeAccount).connected)};
 }
 
@@ -37,7 +40,7 @@ r.put('/profile/:id', async (req, res) => {
     const s = await Series.findById(req.params.id);
     if (!s) return res.status(404).json({error: 'Profile not found.'});
     const b = req.body || {}, cp = s.channelProfile && typeof s.channelProfile === 'object' ? {...s.channelProfile} : {};
-    if (b.videoStyle !== undefined) cp.content = {...(cp.content || {}), videoStyle: b.videoStyle === 'facts' ? 'facts' : 'story'};
+    cp.content = {...(cp.content || {}), videoStyle: 'facts'}; // the story style was removed (30 Dec 2026)
     if (b.factVideo && typeof b.factVideo === 'object') cp.factVideo = factSettingsOf({factVideo: {...(cp.factVideo || {}), ...b.factVideo}});
     if (typeof b.niche === 'string') { const n = b.niche.trim().slice(0, 120); if (!n) return res.status(400).json({error: 'The niche cannot be empty.'}); s.niche = n; cp.niche = n; }
     s.channelProfile = cp; s.markModified('channelProfile');
@@ -69,8 +72,7 @@ r.get('/search', async (req, res) => {
 r.get('/videos', async (req, res) => {
   try {
     const series = await Series.find({archived: {$ne: true}}).lean();
-    const factIds = series.filter(s => buildChannelProfile(s).content.videoStyle === 'facts').map(s => s._id);
-    const filter = isId(req.query.profileId) ? {seriesId: req.query.profileId} : {seriesId: {$in: factIds}};
+    const filter = isId(req.query.profileId) ? {seriesId: req.query.profileId} : {seriesId: {$in: series.map(s => s._id)}};
     const videos = await Video.find(filter).sort({createdAt: -1}).limit(Math.min(30, Number(req.query.limit) || 12)).populate('storyId', 'scenes hook topic').lean();
     res.json({videos: videos.map(v => ({
       id: String(v._id), title: v.title, status: v.status, createdAt: v.createdAt, durationSec: v.durationSec, seriesId: String(v.seriesId || ''),
@@ -82,6 +84,38 @@ r.get('/videos', async (req, res) => {
           still: file(a.path), clip: file(a.clipPath)};
       })
     }))});
+  } catch (e) { res.status(500).json({error: e.message}); }
+});
+
+// ---- Video formats (30 Dec 2026): one dashboard tab per format ----
+const formatInfo = k => ({key: k, name: FORMATS[k].name, nameHi: FORMATS[k].nameHi, topic: FORMATS[k].topic, checks: FORMATS[k].checks.map(([id, text, fails]) => ({id, text, fails}))});
+r.get('/formats', (req, res) => res.json({formats: FORMAT_KEYS.map(formatInfo)}));
+
+r.get('/formats/:key', async (req, res) => {
+  try {
+    const key = req.params.key;
+    if (!FORMATS[key]) return res.status(404).json({error: 'Unknown video format.'});
+    const series = await Series.find({archived: {$ne: true}}).lean();
+    const profiles = series.map(s => {
+      const p = buildChannelProfile(s), formats = factSettingsOf(p).formats;
+      const left = remainingTopics(s).map(t => topicFormat(t));
+      const mine = left.filter(t => t.format === key || (!t.format && formats.length === 1 && formats[0] === key));
+      return {id: String(s._id), name: s.name, language: p.language, formats, uses: formats.includes(key), topics: mine.map(t => t.topic).slice(0, 20), topicsLeft: mine.length, youtube: Boolean(publicAccount(s.youtubeAccount).connected)};
+    });
+    const stories = await Story.find({'channelProfile.content.factFormat': key}).sort({createdAt: -1}).limit(Math.min(40, Number(req.query.limit) || 20)).select('_id title qa createdAt').lean();
+    const videos = await Video.find({storyId: {$in: stories.map(s => s._id)}}).select('title status createdAt durationSec seriesId storyId qa').lean();
+    const byStory = new Map(videos.map(v => [String(v.storyId), v]));
+    res.json({format: formatInfo(key), profiles, videos: stories.map(s => ({story: String(s._id), title: s.title, score: s.qa?.score ?? null, createdAt: s.createdAt, video: byStory.get(String(s._id)) ? {id: String(byStory.get(String(s._id))._id), status: byStory.get(String(s._id)).status, durationSec: byStory.get(String(s._id)).durationSec} : null}))});
+  } catch (e) { res.status(500).json({error: e.message}); }
+});
+
+// New topics for a profile's formats; replace = throw the old queue away (e.g. old story topics).
+r.post('/profile/:id/refill', async (req, res) => {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({error: 'Profile not found.'});
+    const out = await refillTopicsIfLow(req.params.id, {force: true, replace: Boolean(req.body?.replace)});
+    if (out.error) return res.status(502).json({error: `Could not make new topics: ${out.error}`});
+    res.json(out);
   } catch (e) { res.status(500).json({error: e.message}); }
 });
 

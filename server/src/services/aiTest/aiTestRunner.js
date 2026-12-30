@@ -24,8 +24,7 @@ import {buildSceneImagePrompt, promptStyleFor, promptLimitFor} from '../../utils
 import {addCastReference, referencesFor} from '../../utils/cloudflareImage.js';
 import {checkScenePicture, matchRetryPrompt} from '../../utils/sceneMatch.js';
 import {reviseScript, revisionRecheck, MAX_FIX_ROUNDS, polishScript} from '../../utils/scriptRevision.js';
-import {makeStoryPlan} from '../../utils/storyPlan.js';
-import {isFactProfile} from '../../utils/storyCraft.js';
+import {formatKeyOf} from '../../utils/videoFormats.js';
 import {factSettingsOf} from '../../utils/stockClips.js';
 
 export const KINDS = ['script', 'pictures', 'voice'];
@@ -98,15 +97,6 @@ export function createAiTestRunner(deps) {
       return c;
     });
     const topic = chosen.idea?.angle ? `${chosen.topic}. Angle: ${chosen.idea.angle}` : chosen.topic;
-    // Story plan first, like a real video (28 Dec 2026). Here the tested AI also reviews it.
-    if (!quick) await stage(run, item, 'Story plan', async s => {
-      const planned = await makeStoryPlan({writer: provider, reviewer: provider, topic, profile, language, maxSeconds: seconds, recentStories});
-      profile.storyPlan = planned.plan;
-      const scores = (planned.scores || []).filter(Number.isFinite);
-      s.detail = `${scores.length ? `Two plans scored ${scores.join(' / ')}; picked plan ${planned.best + 1}. ` : ''}${planned.problems.length ? `${planned.fixed ? 'Fixed' : 'Could not fix'}: ${planned.problems.map(p => clip(p, 120)).join(' · ')}. ` : 'No problems found. '}Hook: ${planned.plan.hook} · Mistake: ${clip(planned.plan.mistake, 120)} · Consequence: ${clip(planned.plan.consequence, 120)} · Lesson: ${clip(planned.plan.lesson, 140)} · Beats: ${planned.plan.beats.map(b => `${b.scene}. ${clip(b.event, 80)}`).join(' | ')}`;
-      if (planned.remaining.length) { s.status = 'warning'; s.detail += ` · Still open: ${planned.remaining.join('; ')}`; }
-      return planned;
-    }).catch(e => { if (e?.code === 'JOB_CANCELLED') throw e; });
     const storyArgs = {series, channelProfile: profile, characters, episodeNumber, topic, recentStories, language, format: channelProfile.content?.primaryFormat || 'Short', durationSec: seconds, hookStyle: channelProfile.content?.hookStyle, audience: channelProfile.audience?.description};
     let story = await stage(run, item, 'Script', async s => {
       const out = await provider.generateStory(storyArgs);
@@ -114,23 +104,23 @@ export function createAiTestRunner(deps) {
       return out;
     });
     await stage(run, item, 'Length check', async s => {
-      const shape = scriptShape(story, {targetSeconds: seconds, language});
+      const shape = scriptShape(story, {targetSeconds: seconds, language, format: formatKeyOf(profile)});
       if (shape.ok) { s.detail = `Fine (${shape.words} words for at most ${seconds} seconds).`; return; }
       s.status = 'warning';
       s.detail = `Needed another pass: ${shape.problems.join('; ')}.`;
       // Mirrors the worker (27 Dec 2026): fix / expand the same script first.
-      const rev = await reviseScript({provider, story, problems: shape.problems, language, maxSeconds: seconds, facts: isFactProfile(profile)});
+      const rev = await reviseScript({provider, story, problems: shape.problems, language, maxSeconds: seconds, format:formatKeyOf(profile)});
       if (rev.revised) {
-        const shapeR = scriptShape(rev.story, {targetSeconds: seconds, language});
+        const shapeR = scriptShape(rev.story, {targetSeconds: seconds, language, format: formatKeyOf(profile)});
         if (shapeR.problems.length < shape.problems.length + (shapeR.ok ? 1 : 0)) { story = rev.story; s.detail += shapeR.ok ? ` Fixed the same script: fine now (${shapeR.words} words).` : ` Fixed the same script; better but still: ${shapeR.problems.join('; ')}.`; return; }
       }
       const again = await provider.generateStory({...storyArgs, channelProfile: {...profile, scriptFeedback: shape.problems}});
-      const shape2 = scriptShape(again, {targetSeconds: seconds, language});
+      const shape2 = scriptShape(again, {targetSeconds: seconds, language, format: formatKeyOf(profile)});
       if (again?.scenes?.length && shape2.problems.length < shape.problems.length + (shape2.ok ? 1 : 0)) { story = again; s.detail += shape2.ok ? ` The rewrite is fine (${shape2.words} words).` : ` The rewrite is better but still: ${shape2.problems.join('; ')}.`; }
       else s.detail += ' The rewrite was not better; the first script is kept.';
     });
     await stage(run, item, 'Junk check', async s => {
-      const junk = scriptJunk(story, {targetSeconds: seconds, language});
+      const junk = scriptJunk(story, {targetSeconds: seconds, language, format: formatKeyOf(profile)});
       if (junk.junk) throw new Error(`A real video would stop here, before pictures: ${junk.reasons.join('; ')}.`);
       s.detail = 'Passed.';
     });
@@ -177,7 +167,7 @@ export function createAiTestRunner(deps) {
         for (let round = 1; round <= MAX_FIX_ROUNDS && !current?.pass; round++) {
           const problems = (current?.notes || []).slice(0, 10);
           lines.push(`Check failed (score ${current?.score ?? 'n/a'}: ${problems.map(n => clip(n, 120)).join(' · ')}).`);
-          const rev = await reviseScript({provider, story, problems, language, maxSeconds: seconds, facts: isFactProfile(profile)});
+          const rev = await reviseScript({provider, story, problems, language, maxSeconds: seconds, format:formatKeyOf(profile)});
           if (!rev.revised) { lines.push(`The script could not be fixed: ${rev.why}.`); break; }
           Object.assign(story, {hook: rev.story.hook, scenes: rev.story.scenes, script: rev.story.script});
           applyOpeningHook(story, language);
@@ -190,7 +180,7 @@ export function createAiTestRunner(deps) {
         s.detail = lines.join(' ');
         return current;
       };
-      const simpleCheck = isFactProfile(profile) && factSettingsOf(profile).scriptCheck === 'simple';
+      const simpleCheck=factSettingsOf(profile).scriptCheck === 'simple';
       if (simpleCheck) qa = await stage(run, item, 'Quality check', async s => { s.status = 'skipped'; s.detail = 'Simple check (MoneyPrinterTurbo way): no AI quality check for this fact profile; only the length and junk checks ran.'; return {pass: true, score: null, notes: []}; });
       else qa = await stage(run, item, 'Quality check', async s => {
         let out = await provider.qualityCheck({story, series, channelProfile: profile});
@@ -212,7 +202,7 @@ export function createAiTestRunner(deps) {
       });
       // Same as a real video (28 Dec 2026): a passed script with notes gets one improvement round.
       if (qa?.pass && (qa.notes || []).length) qa = await stage(run, item, 'Improve script', async s => {
-        const pol = await polishScript({provider, story, qa, language, maxSeconds: seconds, facts: isFactProfile(profile),
+        const pol = await polishScript({provider, story, qa, language, maxSeconds: seconds, format:formatKeyOf(profile),
           after: x => { applyOpeningHook(x, language); ensureClosingLine(x, channelProfile.characters); },
           check: (x, focus) => provider.qualityCheck({story: x, series, channelProfile: profile, focus})});
         if (pol.polished) Object.assign(story, {hook: pol.story.hook, scenes: pol.story.scenes, script: pol.story.script});
