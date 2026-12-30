@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {Fragment,useEffect,useMemo,useRef,useState} from 'react';
 import {redactDeep,redactText,safeFileStem} from './redact.js';
 import AiTest from './AiTest.jsx';
 import FactVideos from './FactVideos.jsx';
@@ -325,19 +325,21 @@ function DiagnosticsExport({selected}){
 // Everything below App() helpers above is unchanged from V1.7 (pipeline
 // inspector, step tracker, audio details, Copy & Export Center).
 // ---------------------------------------------------------------------------
+// 30 Dec 2026: the menu is grouped: making videos, each format, the channel, and tools.
 const NAV=[
-  ['create','Create','Generate a video from a saved profile'],
-  ['videos','Videos','Review, approve and manage videos'],
-  ['profiles','Channel Profiles','Who each channel is for and how it sounds'],
-  ['test','Test AI','Try the script, picture and voice AIs'],
-  ['facts','Fact Videos','Settings for every format: pictures, formats per channel, checks'],
-  ['truths','कड़वे सच','Harsh truths about people, relationships and respect'],
-  ['money','पैसे की समझ','Everyday money sense, scams and EMIs'],
-  ['history','इतिहास और क्यों','India history and why things are the way they are'],
-  ['quiz','पहेलियाँ','Riddles and quizzes with a countdown'],
-  ['usage','AI Usage','Tokens and Cloudflare neurons, per video and per day'],
-  ['analytics','Analytics','Production overview'],
-  ['settings','Settings','Providers, output, quality and storage']
+  ['create','Create','Make a video now from a channel profile','Make'],
+  ['videos','Videos','Review, approve and manage videos','Make'],
+  ['truths','कड़वे सच','Harsh truths about people, relationships and respect','Formats'],
+  ['money','पैसे की समझ','Everyday money sense, scams and EMIs','Formats'],
+  ['history','इतिहास और क्यों','India history and why things are the way they are','Formats'],
+  ['quiz','पहेलियाँ','Riddles and quizzes with a countdown','Formats'],
+  ['factsFormat','रोचक तथ्य','Amazing facts','Formats'],
+  ['profiles','Channel Profiles','Who each channel is for, voice, schedule and YouTube','Channels'],
+  ['facts','Formats & pictures','Which formats each channel makes, pictures and script checks','Channels'],
+  ['analytics','Analytics','How the channels are doing','Channels'],
+  ['test','Test AI','Try the script, picture and voice AIs','Tools'],
+  ['usage','AI Usage','Tokens and Cloudflare neurons, per video and per day','Tools'],
+  ['settings','Settings','AI providers, API keys, output, quality and storage','Tools']
 ];
 const NAV_ICONS={
   create:'M12 5v14M5 12h14',
@@ -348,6 +350,7 @@ const NAV_ICONS={
   truths:'M12 3l9 16H3zM12 10v4M12 17v.5',
   money:'M12 3v18M17 7H9.5a2.5 2.5 0 0 0 0 5h5a2.5 2.5 0 0 1 0 5H6',
   history:'M4 21h16M6 21V10M10 21V10M14 21V10M18 21V10M3 10l9-6 9 6z',
+  factsFormat:'M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2zM9 21h6',
   quiz:'M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V15M12 18v.5M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
   usage:'M4 20V10M10 20V4M16 20v-7M22 20H2',
   analytics:'M5 19V11M12 19V5M19 19v-6',
@@ -944,7 +947,7 @@ function App(){
  return <div className="app">
   <aside className="sidebar">
    <div className="brand"><img className="logo" src={`${import.meta.env.BASE_URL||"/"}logo-mark.svg`} alt=""/><div><b>AI Video Manager</b><small>Channel Studio</small></div></div>
-   <nav>{NAV.map(([id,name])=><button key={id} className={`navItem ${tab===id?'active':''}`} onClick={()=>setTab(id)}><Icon name={id}/><span>{name}</span>{id==='videos'&&awaiting>0&&<em className="navBadge">{awaiting}</em>}</button>)}</nav>
+   <nav>{NAV.map(([id,name,,group],i)=><Fragment key={id}>{group!==NAV[i-1]?.[3]&&<div className="navGroup">{group}</div>}<button className={`navItem ${tab===id?'active':''}`} onClick={()=>setTab(id)} title={name}><Icon name={id}/><span>{name}</span>{id==='videos'&&awaiting>0&&<em className="navBadge">{awaiting}</em>}</button></Fragment>)}</nav>
    <div className="sideFooter">
      <div className={`backendPill ${backendStatus}`}><i/>{backendStatus==='online'?'Backend online':backendStatus==='checking'?'Connecting…':'Backend offline'}</div>
      {auth.required&&<button className="ghost small logoutBtn" onClick={logout}>Sign out{auth.username?` (${auth.username})`:''}</button>}
@@ -1030,7 +1033,7 @@ function App(){
            <Field label="Premise" wide><textarea rows="2" value={seriesForm.premise} onChange={e=>setF('premise',e.target.value)} placeholder="What is this channel about, and what should every video deliver?"/></Field>
            <Field label="Target audience"><input value={seriesForm.targetAge} onChange={e=>setF('targetAge',e.target.value)} placeholder="e.g. Young adults 18–30"/></Field>
          </div></div>
-         <div className="formSection"><h4>Video formats</h4><p className="muted small">Which formats this channel makes (they take turns), pictures and the script check are in the <button className="linkish" onClick={()=>setTab('facts')}>Fact Videos</button> tab; each format has its own tab too.</p></div>
+         <div className="formSection"><h4>Video formats</h4><p className="muted small">Which formats this channel makes (they take turns), pictures and the script check are in <button className="linkish" onClick={()=>setTab('facts')}>Formats &amp; pictures</button>; each format also has its own tab.</p></div>
          <div className="formSection"><h4>Every video</h4><p className="muted small">These are used for every generated video — no per-video overrides.</p><div className="formGrid four">
            <Field label="Language" hint={seriesForm.language==='Hindi'?(ai?.media?.ttsHindi?.[ttsProvider]===false?`⚠ Your narration provider (${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider}) is English-only — choose a 🇮🇳 Hindi provider in Settings → Providers.`:`Narration: ${ai?.media?.ttsProviders?.[ttsProvider]?.name||ttsProvider} (speaks Hindi)`):''}><select value={seriesForm.language} onChange={e=>setF('language',e.target.value)}><option value="English">English</option><option value="Hindi">Hindi (हिन्दी)</option></select></Field>
            <Field label="Format"><select value={seriesForm.contentFormat} onChange={e=>setF('contentFormat',e.target.value)}>{[...new Set([seriesForm.contentFormat,...FORMAT_OPTIONS])].filter(Boolean).map(x=><option key={x}>{x}</option>)}</select></Field>
@@ -1194,7 +1197,7 @@ function App(){
    </div>}
 
    {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
-   {['truths','money','history','quiz'].includes(tab)&&<FormatTab key={tab} api={apiJson} formatKey={tab} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
+   {['truths','money','history','quiz','factsFormat'].includes(tab)&&<FormatTab key={tab} api={apiJson} formatKey={tab==='factsFormat'?'facts':tab} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='usage'&&<AiUsageTab api={apiJson} profiles={seriesList} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='facts'&&<FactVideos api={async(path,opts,r)=>{const j=await apiJson(path,opts,r);if(opts?.method==='PUT')await loadSeries();return j;}} storageBase={STORAGE} onOpenKeys={()=>{setTab('settings');setSettingsTab('providers')}} onOpenProfile={id=>id?editProfile(id):newProfile()} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='analytics'&&<div className="stack">

@@ -358,7 +358,7 @@ button.small{padding:5px 10px;font-size:12.5px}
 @media (max-width:900px){.apRun{grid-template-columns:1fr}}
 .trendIdeas{display:grid;gap:6px;margin-top:10px}.trendIdea{display:grid;gap:2px;text-align:left;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:var(--radiusSm);white-space:normal}
 .trendIdea:hover{border-color:var(--accent)}.trendIdea small{color:var(--muted);font-weight:500}
-@media (max-width:900px){.sidebar{width:72px;padding:18px 10px}.brand div:last-child,.navItem span,.navBadge,.sideFooter{display:none}.navItem{justify-content:center}main{padding:20px 16px}.profilesGrid,.settingsLayout,.twoCol,.overviewGrid{grid-template-columns:1fr}.profileList,.subNav{position:static}.subNav{grid-auto-flow:column;overflow-x:auto}.kvGrid{grid-template-columns:1fr}}
+@media (max-width:900px){.sidebar{width:72px;padding:18px 10px}.brand div:last-child,.navItem span,.navBadge,.sideFooter,.navGroup{display:none}.navItem{justify-content:center}main{padding:20px 16px}.profilesGrid,.settingsLayout,.twoCol,.overviewGrid{grid-template-columns:1fr}.profileList,.subNav{position:static}.subNav{grid-auto-flow:column;overflow-x:auto}.kvGrid{grid-template-columns:1fr}}
 @media (max-width:640px){.formGrid,.formGrid.four,.toggleGrid{grid-template-columns:1fr}.videoRow{grid-template-columns:auto 1fr}.videoActions{grid-column:1/-1;justify-content:flex-start}.statGrid.wide{grid-template-columns:repeat(2,1fr)}}
 
 .sceneMeaning{color:var(--text)!important;font-size:12px;background:var(--infoSoft);border-radius:7px;padding:5px 8px;max-height:none!important}
@@ -595,3 +595,8 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .formatChecks .pill{margin-left:6px}
 .factFormats{border:0;padding:0;margin:0}.factFormats .row{gap:14px}
 @media (max-width:900px){.formatGrid{grid-template-columns:1fr}}
+.factTab{display:grid;gap:16px}
+.factTab .formSection{margin-top:14px;display:grid;gap:8px}
+.factMore summary{cursor:pointer;list-style:none}.factMore summary::-webkit-details-marker{display:none}
+.factMore summary h3{display:inline}.factMore summary::before{content:'▸ ';color:var(--muted)}.factMore[open] summary::before{content:'▾ '}
+.navGroup{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 12px 4px}

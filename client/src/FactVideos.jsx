@@ -1,14 +1,14 @@
-// Fact Videos tab (28 Dec 2026): the MoneyPrinterTurbo-style fact videos in one place, so
-// every step is visible: what is ready, each fact profile's own settings, a live stock-clip
-// search, and what every scene of the recent fact videos used (search words, clip, source).
+// Channel formats tab (28 Dec 2026, reorganised 30 Dec 2026): for each channel, which video
+// formats it makes, how pictures are made and how scripts are checked; then readiness, how a
+// video is made, a stock-clip search (only when clips are used) and recent videos per scene.
 import {useEffect, useState} from 'react';
 
 const STEPS = [
-  ['Topic', 'Next topic from the profile\'s queue (refilled with fact topics automatically), or the one you type.'],
-  ['Fact script', 'The script AI writes 4–6 true, well-known facts in spoken Hindi: each with why or how, and an everyday comparison. The most surprising fact comes last. Each scene also gets a short English search phrase for its clip.'],
-  ['Fact check', 'A reviewer AI checks every fact is true, explained simply, not repeated and free of grammar mistakes (its own check, not the story check). A false or doubtful fact fails the script; it is then fixed or rewritten. Or choose “Simple, like MoneyPrinterTurbo”: no AI check.'],
-  ['Stock clips', 'For every scene the phrase is searched on Pexels / Pixabay (in your order). The best vertical HD clip is downloaded; the same clip is never used twice in one video. No clip fits → an AI picture (if allowed). With “AI pictures only”, no clips are searched and every scene gets an AI picture.'],
-  ['Voice & captions', 'The same narration voices, word-by-word captions, music and checks as your story videos.'],
+  ['Topic and format', 'The next topic in the channel\'s queue (each topic is tagged with its format, and the formats take turns), or the one you type on a format\'s tab.'],
+  ['Script', 'The script AI writes it with that format\'s rules: true facts explained simply, harsh truths with everyday examples, money points with rupee examples, history answers, or 3 riddles with a countdown.'],
+  ['Script check', 'A reviewer AI checks it with that format\'s 7 points. A failed point means the script is fixed (up to 2 rounds) or written again.'],
+  ['Pictures', 'An AI picture for every scene (or a stock clip, if you choose clips and have a key).'],
+  ['Voice & captions', 'Narration voice, word-by-word captions, music and the narration check.'],
   ['Render & upload', 'Clips are cut or looped to each scene\'s narration, cropped to 9:16, joined, then sent for approval / uploaded like any other video.']
 ];
 const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 'Pixabay, then Pexels'], ['pexels', 'Pexels only'], ['pixabay', 'Pixabay only'], ['ai', 'AI pictures only (no stock clips)']];
@@ -67,57 +67,54 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   }
 
   const keys = status?.keys || {};
-  const factProfiles = (status?.profiles || []).filter(p => p.videoStyle === 'facts');
-  const anyKey = keys.pexels || keys.pixabay;
+    const anyKey = keys.pexels || keys.pixabay;
   const file = (vid, name) => (name ? `${storageBase}/storage/videos/${vid}/scenes/${encodeURIComponent(name)}` : null);
 
+  const usingClips = form && form.sources !== 'ai';
   return <div className="factTab">
     <section className="card">
-      <small className="eyebrow">FACT VIDEOS · MONEYPRINTERTURBO APPROACH</small>
-      <h3>How a fact video is made</h3>
-      <p className="muted small">Built into this app (MoneyPrinterTurbo itself is a separate Python app that can't run on your server). Story profiles are not affected by anything here.</p>
-      <ol className="factSteps">{STEPS.map(([t, d], i) => <li key={t}><b>{i + 1}. {t}</b><span>{d}</span></li>)}</ol>
-    </section>
-
-    <section className="card">
-      <h3>Ready to make fact videos?</h3>
-      {!status ? <p className="muted">Loading…</p> : <ul className="factChecks">
-        {profile?.videoStyle === 'facts' && profile.factVideo?.aiOnly && <Check ok>{profile.name}: AI pictures only — no stock keys needed (Cloudflare FLUX pictures for every scene)</Check>}
-        <Check ok={keys.pexels}>Pexels API key {keys.pexels ? 'saved' : <>missing — <button className="linkish" onClick={onOpenKeys}>add it in Settings → API keys</button> (free at pexels.com/api)</>}</Check>
-        <Check ok={keys.pixabay}>Pixabay API key {keys.pixabay ? 'saved' : <>missing (optional backup) — <button className="linkish" onClick={onOpenKeys}>add it</button></>}</Check>
-        <Check ok={factProfiles.length > 0}>{factProfiles.length ? `Fact profiles: ${factProfiles.map(p => p.name).join(', ')}` : <>No profile uses the fact style yet — pick a profile below and set its style to “Fact video”, or <button className="linkish" onClick={() => onOpenProfile?.('')}>create a new profile</button>.</>}</Check>
-        {profile && profile.videoStyle === 'facts' && <Check ok={profile.youtube}>{profile.name}: YouTube channel {profile.youtube ? 'connected' : <>not connected — <button className="linkish" onClick={() => onOpenProfile?.(profile.id)}>connect it in the profile</button></>}</Check>}
-        {profile && profile.videoStyle === 'facts' && <Check ok={profile.topicsLeft > 0}>{profile.name}: {profile.topicsLeft} topics in the queue{profile.topicsLeft ? '' : ' (new fact topics are added automatically within 15 minutes)'}</Check>}
-      </ul>}
-    </section>
-
-    <section className="card">
-      <div className="row spread"><h3>Fact video settings</h3>
-        <select value={pid} onChange={e => setPid(e.target.value)}>{(status?.profiles || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-      {!form ? <p className="muted">No profiles yet.</p> : <>
-        <p className="muted small">Only for <b>{profile.name}</b> ({profile.language}, up to {profile.durationSec} s). Language, length, voice and Telegram stay in <button className="linkish" onClick={() => onOpenProfile?.(profile.id)}>Channel Profiles</button>.</p>
-        <div className="formGrid">
-          <fieldset className="field wide factFormats"><span>Video formats (they take turns, one per video)</span><div className="row">{FORMATS.map(([k, name]) => <label key={k} className="row small"><input type="checkbox" checked={form.formats.includes(k)} onChange={e => setForm(f => { const next = e.target.checked ? [...f.formats, k] : f.formats.filter(x => x !== k); return {...f, formats: next.length ? FORMATS.map(x => x[0]).filter(x => next.includes(x)) : f.formats}; })}/> {name}</label>)}</div></fieldset>
-          <label className="field"><span>Niche (what the channel is about)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. Amazing Science facts"/></label>
-          <label className="field"><span>Script check</span><select value={form.scriptCheck} onChange={e => setForm(f => ({...f, scriptCheck: e.target.value}))}><option value="fact">Fact check (recommended)</option><option value="simple">Simple, like MoneyPrinterTurbo (no AI check)</option></select></label>
-          <label className="field"><span>Clip sources (in order)</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
-          {form.sources !== 'ai' && <><label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>
-          <label className="toggle"><input type="checkbox" checked={form.aiFallback} onChange={e => setForm(f => ({...f, aiFallback: e.target.checked}))}/><span><b>AI picture when no clip fits</b><small>Off: the video stops instead, so you can change that scene's search words.</small></span></label>
-          <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to fill 9:16.</small></span></label></>}
+      <div className="row spread"><div><h3>Channel formats &amp; pictures</h3><p className="muted small">Pick a channel, choose which formats it makes (they take turns, one per video), how its pictures are made and how its scripts are checked. Each format also has its own tab in the menu.</p></div>
+        <label className="field"><span>Channel</span><select value={pid} onChange={e => setPid(e.target.value)}>{(status?.profiles || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
+      {!form ? <p className="muted">{status ? 'No channel profiles yet.' : 'Loading…'}</p> : <>
+        <div className="formSection"><h4>1. Formats</h4>
+          <div className="row factFormats">{FORMATS.map(([k, name]) => <label key={k} className="row small"><input type="checkbox" checked={form.formats.includes(k)} onChange={e => setForm(f => { const next = e.target.checked ? [...f.formats, k] : f.formats.filter(x => x !== k); return {...f, formats: next.length ? FORMATS.map(x => x[0]).filter(x => next.includes(x)) : f.formats}; })}/> {name}</label>)}</div>
+          <p className="muted small">After changing the formats, press <b>New topic queue</b> below so the queue has topics for each of them.</p>
+          <label className="field"><span>What the channel is about (used for topics)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. कड़वे सच, पैसे की समझ, भारत का इतिहास और पहेलियाँ"/></label>
         </div>
-        <div className="factCheckBox">
-          {form.scriptCheck === 'simple'
-            ? <p className="small"><b>Simple check:</b> like MoneyPrinterTurbo, the script is used as the AI wrote it. Only the app's own checks run (long enough, not junk). Cheaper and faster, but a wrong fact is not caught.</p>
-            : <><p className="small"><b>Fact check:</b> a reviewer AI (a different AI than the writer when you have one, see Settings → Script reviewer) checks every fact video script on these points. <span className="pill status-failed">fails</span> = the script is fixed (up to 2 rounds) or rewritten; <span className="pill">note</span> = improved once if possible, never fails the video.</p>
-              <ul className="factCheckList">{(status?.factCheck || []).map(c => <li key={c.id}><span className={`pill ${c.fails ? 'status-failed' : ''}`}>{c.fails ? 'fails' : 'note'}</span> {c.text}</li>)}</ul>
-              <p className="muted small">Story videos (Kalyug) use their own, different story check.</p></>}
+        <div className="formSection"><h4>2. Pictures</h4>
+          <div className="formGrid">
+            <label className="field"><span>Where pictures come from</span><select value={form.sources} onChange={e => setForm(f => ({...f, sources: e.target.value}))}>{[...SOURCES].sort((a, b) => (a[0] === 'ai' ? -1 : b[0] === 'ai' ? 1 : 0)).map(([v, t]) => <option key={v} value={v}>{v === 'ai' ? 'AI pictures for every scene (recommended)' : `Stock clips: ${t}`}</option>)}</select></label>
+            {usingClips && <label className="field"><span>Shortest clip (seconds)</span><input type="number" min="1" max="15" value={form.minClipSeconds} onChange={e => setForm(f => ({...f, minClipSeconds: e.target.value}))}/></label>}
+          </div>
+          {usingClips && <div className="row"><label className="toggle"><input type="checkbox" checked={form.aiFallback} onChange={e => setForm(f => ({...f, aiFallback: e.target.checked}))}/><span><b>AI picture when no clip fits</b><small>Off: the video stops instead.</small></span></label>
+            <label className="toggle"><input type="checkbox" checked={form.preferPortrait} onChange={e => setForm(f => ({...f, preferPortrait: e.target.checked}))}/><span><b>Prefer vertical clips</b><small>Landscape clips are cropped to 9:16.</small></span></label></div>}
+          {usingClips && !anyKey && <p className="formatMsg">No Pexels or Pixabay key is saved, so every scene falls back to an AI picture. <button className="linkish" onClick={onOpenKeys}>Add a key</button> or choose AI pictures.</p>}
         </div>
-        <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save fact video settings'}</button><button className="ghost" onClick={newTopics} disabled={busy} title="Use after changing the formats">New topic queue for these formats</button>{msg && <span className="muted small">{msg}</span>}</div>
+        <div className="formSection"><h4>3. Script check</h4>
+          <label className="field"><span>How scripts are checked</span><select value={form.scriptCheck} onChange={e => setForm(f => ({...f, scriptCheck: e.target.value}))}><option value="fact">AI check with each format's own points (recommended)</option><option value="simple">No AI check (faster, but a wrong fact is not caught)</option></select></label>
+          <p className="muted small">The check points of each format are on that format's tab. A failed point means the script is fixed and checked again; a note is improved once if possible.</p>
+        </div>
+        <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button><button className="ghost" onClick={newTopics} disabled={busy}>New topic queue</button>{msg && <span className="muted small">{msg}</span>}</div>
       </>}
     </section>
 
     <section className="card">
-      <h3>Try a clip search</h3>
+      <h3>Ready to post?</h3>
+      {!status || !profile ? <p className="muted">Loading…</p> : <ul className="factChecks">
+        <Check ok={profile.youtube}>YouTube channel {profile.youtube ? 'connected' : <>not connected — <button className="linkish" onClick={() => onOpenProfile?.(profile.id)}>connect it in Channel Profiles</button></>}</Check>
+        <Check ok={profile.topicsLeft > 0}>{profile.topicsLeft} topics in the queue{profile.topicsLeft ? '' : ' (new ones are added automatically within 15 minutes)'}</Check>
+        <Check ok={profile.factVideo?.aiOnly || anyKey}>{profile.factVideo?.aiOnly ? 'AI pictures for every scene (no stock keys needed)' : anyKey ? 'Stock clip key saved' : 'Stock clips chosen but no key saved'}</Check>
+        <li className="muted small">Language, length, voice, Telegram and the posting schedule are in <button className="linkish" onClick={() => onOpenProfile?.(profile.id)}>Channel Profiles</button>.</li>
+      </ul>}
+    </section>
+
+    <details className="card factMore">
+      <summary><h3>How a video is made</h3></summary>
+      <ol className="factSteps">{STEPS.map(([t, d], i) => <li key={t}><b>{i + 1}. {t}</b><span>{d}</span></li>)}</ol>
+    </details>
+
+    {usingClips && <details className="card factMore">
+      <summary><h3>Try a stock clip search</h3></summary>
       <p className="muted small">What the app would find for a scene's search words (2–4 English words). Nothing is downloaded.</p>
       <div className="row"><input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && runSearch()} placeholder="e.g. lightning storm night"/><button onClick={runSearch} disabled={busy || !anyKey}>Search</button></div>
       {!anyKey && <p className="muted small">Add a Pexels or Pixabay key first.</p>}
@@ -130,22 +127,23 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
             <small>{i === 0 ? '★ would be used · ' : ''}{c.width}×{c.height} · {c.duration}s{c.height > c.width ? ' · vertical' : ' · cropped'}</small>
           </a>)}</div>}
       </div>)}
-    </section>
+    </details>}
 
-    <section className="card">
-      <div className="row spread"><h3>Recent fact videos</h3><button className="ghost small" onClick={load}>Refresh</button></div>
-      {!videos.length ? <p className="muted">No fact videos yet. Create one from the Create tab with a fact profile.</p> :
+    <details className="card factMore">
+      <summary><h3>Recent videos: picture of every scene</h3></summary>
+      <div className="row"><button className="ghost small" onClick={load}>Refresh</button></div>
+      {!videos.length ? <p className="muted">No videos yet.</p> :
         videos.map(v => <div key={v.id} className="factVideo">
           <button className="factVideoHead" onClick={() => setOpenVideo(openVideo === v.id ? '' : v.id)}>
-            <b>{v.title || 'Untitled'}</b><small className="muted"> · {String(v.status).toLowerCase().replace(/_/g, ' ')} · {v.scenes.filter(s => s.kind === 'clip').length}/{v.scenes.length} stock clips{v.scenes.some(s => s.kind === 'ai-picture') ? ` · ${v.scenes.filter(s => s.kind === 'ai-picture').length} AI pictures` : ''}</small>
+            <b>{v.title || 'Untitled'}</b><small className="muted"> · {String(v.status).toLowerCase().replace(/_/g, ' ')} · {v.scenes.filter(s => s.kind === 'ai-picture').length} AI pictures{v.scenes.some(s => s.kind === 'clip') ? ` · ${v.scenes.filter(s => s.kind === 'clip').length} stock clips` : ''}</small>
           </button>
           {openVideo === v.id && <><table className="factScenes"><thead><tr><th>#</th><th>Narration</th><th>Search words</th><th>Used</th></tr></thead><tbody>
             {v.scenes.map(s => <tr key={s.sceneNumber}>
               <td>{s.sceneNumber}</td><td>{s.narration}</td><td><code>{s.stockQuery || '—'}</code></td>
-              <td>{s.still ? <img className="factStill" src={file(v.id, s.still)} alt=""/> : null}<div className="small">{s.kind === 'clip' ? <>{NAME[s.source] || 'Stock'} clip{s.width ? ` ${s.width}×${s.height}` : ''}{s.clipSeconds ? `, ${s.clipSeconds}s` : ''} {s.page && <a href={s.page} target="_blank" rel="noreferrer">source ↗</a>} {s.clip && <a href={file(v.id, s.clip)} target="_blank" rel="noreferrer">play ↗</a>}</> : s.kind === 'ai-picture' ? 'AI picture (no clip fitted)' : 'not made yet'}</div></td>
+              <td>{s.still ? <img className="factStill" src={file(v.id, s.still)} alt=""/> : null}<div className="small">{s.kind === 'clip' ? <>{NAME[s.source] || 'Stock'} clip{s.width ? ` ${s.width}×${s.height}` : ''}{s.clipSeconds ? `, ${s.clipSeconds}s` : ''} {s.page && <a href={s.page} target="_blank" rel="noreferrer">source ↗</a>} {s.clip && <a href={file(v.id, s.clip)} target="_blank" rel="noreferrer">play ↗</a>}</> : s.kind === 'ai-picture' ? 'AI picture' : 'not made yet'}</div></td>
             </tr>)}</tbody></table>
             <button className="ghost small" onClick={() => onOpenVideo?.(v.id)}>Open in Videos</button></>}
         </div>)}
-    </section>
+    </details>
   </div>;
 }
