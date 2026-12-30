@@ -73,7 +73,7 @@ Any change to the text marks the checks and scenes as out of date. **Check again
   - ever since then (the new normal).
 
   Each step is caused by the one before it. The outline also lists every **set-up and its pay-off**. The writer must show the climax as a scene, end on the new normal (never on a single reaction line), and pay off every set-up.
-- **Classic story library** (`services/storyStudio/classics.js`). It holds 33 plots, summarised in our own words, from public-domain sources: Panchatantra, Jataka, Hitopadesha, Vikram-Betaal, Akbar-Birbal and Tenali Raman folk tales, and Aesop. It's used two ways:
+- **Classic story library** (`services/storyStudio/classics.js`). It holds 34 plots, summarised in our own words, from public-domain sources: Panchatantra, Jataka, Hitopadesha, Vikram-Betaal, Akbar-Birbal and Tenali Raman folk tales, and Aesop. It's used two ways:
   - **Adapt a classic:** retell one with the same plot logic and moral, set in today's India or in its traditional setting. This gives a proven, complete plot.
   - **Original:** a classic of the same category is shown to the writer as a reference for what a complete story looks like (it is not retold). A story from your library in that category that scored 85 or more is also shown as an example of the quality you liked.
 - **Completeness is checked.** The critic scores a new **completeness** area. Every area must reach a minimum (80 by default, a setting), so a weak logic or completeness score cannot hide behind a good overall score. A hook over 15 words is an error. Sentences over 20 words are cut at a comma or dash, so no scene drags.
