@@ -489,6 +489,26 @@ export async function getTextProviderOnly(id) {
   if (!meta[id].configured) throw Object.assign(new Error(`${meta[id].name} has no API key yet. Add it in Settings → AI providers.`), { status: 400 });
   return createFallbackProvider([{ id, name: meta[id].name, make: () => makeTextProvider(id, settings) }]);
 }
+// One Story Studio stage's AI (30 Dec 2026). 'auto' uses the normal script chain (or the
+// quality-check chain for checks). A chosen provider is tried first, with an optional model
+// for this stage only, then (if fallback is on) the rest of the script order.
+export async function getStageProvider({ provider = 'auto', model = '', fallback = true, review = false, writerId = null } = {}) {
+  const active = await getActiveProvider();
+  // A check on 'auto' goes to the quality-check order, with the AI that wrote the story last.
+  if (!provider || provider === 'auto') return review && typeof active.reviewer === 'function' ? active.reviewer(writerId || undefined) : active;
+  const settings = await getGlobalSettings();
+  const meta = providerMeta(settings);
+  if (!meta[provider] || provider === 'mock') throw Object.assign(new Error(`Unknown script AI: ${provider}`), { status: 400 });
+  if (!meta[provider].configured) throw Object.assign(new Error(`${meta[provider].name} has no API key yet. Add it in Settings → AI providers.`), { status: 400 });
+  const m = String(model || '').trim().slice(0, 120);
+  const chosen = m ? { ...settings, text: { ...(settings.text || {}), models: { ...(settings.text?.models || {}), [provider]: m } } } : settings;
+  const entries = [{ id: provider, name: meta[provider].name + (m ? ` (${m})` : ''), make: () => makeTextProvider(provider, chosen) }];
+  if (fallback) {
+    const { order } = priorityOf(settings);
+    for (const id of order) if (id !== provider && id !== 'mock' && meta[id]?.configured) entries.push({ id, name: meta[id].name, make: () => makeTextProvider(id, settings) });
+  }
+  return createFallbackProvider(entries);
+}
 // What the Test tab offers: each kind's providers (name, set up or not) and the order a real video uses.
 export async function aiTestOptions() {
   const settings = await getGlobalSettings();

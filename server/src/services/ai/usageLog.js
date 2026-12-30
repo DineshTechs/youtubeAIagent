@@ -12,6 +12,7 @@ export function startUsageLog() {
   aiEvents.on('usage', e => {
     const doc = {at: e.at || new Date(), provider: e.provider, model: e.model, label: String(e.label || '').slice(0, 160), task: e.task, input: e.input || 0, output: e.output || 0, thinking: e.thinking || 0, neurons: e.neurons || 0, testId: e.testId || undefined};
     if (e.jobId && mongoose.isValidObjectId(e.jobId)) doc.jobId = e.jobId;
+    if (e.studioId && mongoose.isValidObjectId(e.studioId)) doc.studioId = e.studioId;
     AiUsage.create(doc).catch(err => console.error('Could not save token usage:', err.message));
   });
 }

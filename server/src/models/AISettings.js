@@ -6,6 +6,8 @@ const schema = new mongoose.Schema({
   secrets: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   // First provider of text.priority (kept for older code). Any script provider id.
   activeProvider: { type: String, default: 'gemini' },
+  // Hindi Story Studio (30 Dec 2026): which AI does each stage, quality bar, narration speed.
+  studio: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   text: {
     // Model per script provider. Mixed so newly added providers (OpenRouter, Mistral,
     // NVIDIA…) are saved too; a fixed list silently dropped their model choices.

@@ -10,6 +10,7 @@ import {env} from './config/env.js'; import {cleanupExpiredVideos} from './servi
 import commentRoutes from './routes/commentRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import factRoutes from './routes/factRoutes.js';
+import studioRoutes from './routes/studioRoutes.js';
 import {startDailyJobs} from './services/dailyJobs.js'; import {startAnalyticsSync} from './services/analytics/analyticsService.js'; import {startAutopilot} from './services/autopilot/autopilotRunner.js'; import {startWorker,currentWorkerJob} from './workers/worker.js'; import {installCrashLog,installLifecycleLog} from './utils/crashLog.js';
 // ---- security (login, headers, CORS); see src/security and DEPLOY.md ----
 const security=createSecurity({appKey:loadKey()});
@@ -24,6 +25,7 @@ app.use(security.protect);
 app.get('/api/health',(req,res)=>res.json(security.authenticated(req)?{ok:true,service:'youtube-ai-agent',version:'1.5.0',mediaMock:env.mediaMock,openaiConfigured:Boolean(env.openaiKey),startedAt:new Date(STARTED_AT).toISOString(),restartNeeded:codeChangedSinceStart(path.resolve(process.cwd(),'src')),authRequired:security.config.required}:{ok:true,authRequired:security.config.required}));
 app.use('/api/site',siteRoutes); app.use('/storage',express.static(path.resolve('storage'),{dotfiles:'deny',index:false})); app.use('/api/agent',agentRoutes); app.use('/api/videos',videoRoutes); app.use('/api/series',seriesRoutes); app.use('/api/ai-test',aiTestRoutes); app.use('/api/ai-usage',usageRoutes); app.use('/api/ai',aiRoutes); app.use('/api/youtube-skills',youtubeSkillsRoutes); app.use('/api/youtube',youtubeRoutes); app.use('/api/telegram',telegramRoutes); app.use('/api/autopilot',autopilotRoutes); app.use('/api/trends',trendRoutes); app.use('/api/analytics',analyticsRoutes);app.use('/api/comments',commentRoutes);app.use('/api/reports',reportRoutes)
 app.use('/api/facts',factRoutes);
+app.use('/api/studio',studioRoutes); // Hindi Story Studio (30 Dec 2026)
 // The built dashboard (client/dist, made by `npm run build`) is served from the same address as the API.
 const clientDist=process.env.CLIENT_DIST?path.resolve(process.env.CLIENT_DIST):path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../client/dist');
 // Public home page at /, dashboard at /app/ (needs `npm run build`; on your PC the dev dashboard is on :5173).

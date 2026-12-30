@@ -133,7 +133,7 @@ async function runJob(job){
   currentJobId=jobId;
   // AI provider waits/retries go into this job's log, so the app shows what is happening.
   // Messages from a Test tab run (they carry a testId) are not part of this job.
-  const onAiProgress=e=>{if(e?.testId)return;GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
+  const onAiProgress=e=>{if(e?.testId||e?.studioId)return;GenerationJob.findByIdAndUpdate(jobId,{$set:{lastHeartbeatAt:new Date()},$push:{logs:{at:e.at||new Date(),level:e.level||'info',message:e.message}}}).catch(()=>{});};
   aiEvents.on('progress',onAiProgress);
   // Each AI call's tokens: a log line, and added to the job's total (26 Dec 2026).
   const onAiUsage=e=>{if(e?.testId||String(e?.jobId||'')!==String(jobId))return;GenerationJob.findByIdAndUpdate(jobId,{$inc:{'tokenUsage.input':e.input||0,'tokenUsage.output':e.output||0,'tokenUsage.thinking':e.thinking||0,'tokenUsage.neurons':e.neurons||0,'tokenUsage.calls':1},$push:{logs:{at:new Date(),level:'info',message:tokenLine(e)}}}).catch(()=>{});};

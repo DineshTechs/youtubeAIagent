@@ -8,7 +8,9 @@ import {AsyncLocalStorage as ProgressStore} from 'node:async_hooks';
 export const progressScope = new ProgressStore();
 // The generation job an AI call belongs to (set by the worker), for token usage per video.
 export const usageJobScope = new ProgressStore();
-export function aiProgress(message, extra = {}) { const testId = progressScope.getStore(); aiEvents.emit('progress', {message: String(message || ''), at: new Date(), ...(testId ? {testId} : {}), ...extra}); }
+// The Hindi Story Studio story an AI call belongs to (30 Dec 2026): its log and token use.
+export const studioScope = new ProgressStore();
+export function aiProgress(message, extra = {}) { const testId = progressScope.getStore(); const studioId = studioScope.getStore(); aiEvents.emit('progress', {message: String(message || ''), at: new Date(), ...(testId ? {testId} : {}), ...(studioId ? {studioId} : {}), ...extra}); }
 
 // Stop support: the worker runs each job inside stopScope with a function that says
 // whether the user pressed Stop. AI calls check it so Stop works in the middle of a
