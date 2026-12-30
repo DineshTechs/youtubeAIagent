@@ -17,11 +17,20 @@ export const CharacterSchema = z.object({
 
 export const ConceptSchema = z.object({
   title: need(150), premise: need(1200), characters: list(CharacterSchema, 8).refine(a => a.length > 0, {message: 'needs at least one character'}),
-  conflict: need(800), emotionalImpact: text(300), expectedEnding: need(600), structureKey: text(40)
+  conflict: need(800), emotionalImpact: text(300), expectedEnding: need(600), structureKey: text(40), basedOn: text(200)
 });
+
+// The story spine (Pixar): every step filled means the story has a beginning, a cause-and-
+// effect middle, a climax and a changed state at the end. Promises: what the story sets up
+// (a question, an object, a fear) and where it pays it off.
+const SPINE_KEYS = ['onceUponATime', 'everyDay', 'oneDay', 'becauseOfThat', 'becauseOfThatAgain', 'untilFinally', 'everSinceThen'];
+export const SpineSchema = z.object(Object.fromEntries(SPINE_KEYS.map(k => [k, need(600)])));
+export {SPINE_KEYS};
 
 export const OutlineSchema = z.object({
   hook: need(400),
+  spine: SpineSchema,
+  promises: list(z.object({setup: need(300), payoff: need(300)}), 8),
   beats: list(z.object({key: text(40), label: text(80), summary: need(800), characters: list(text(60), 8)}), 16).refine(a => a.length >= 3, {message: 'needs at least 3 beats'})
 });
 
@@ -30,9 +39,10 @@ export const StorySchema = z.object({
   paragraphs: list(need(3000), 40).refine(a => a.length >= 2, {message: 'needs at least 2 paragraphs'})
 });
 
-export const CRITIC_AREAS = ['grammar', 'coherence', 'logic', 'characters', 'engagement', 'hook', 'pacing', 'repetition', 'ending', 'category', 'duration'];
+export const CRITIC_AREAS = ['grammar', 'coherence', 'logic', 'characters', 'engagement', 'hook', 'pacing', 'repetition', 'ending', 'completeness', 'category', 'duration'];
 export const CriticSchema = z.object({
-  scores: z.object(Object.fromEntries(CRITIC_AREAS.map(k => [k, score]))),
+  // "completeness" (30 Dec 2026) may be missing from an AI answer: it then counts as the lower of coherence and ending.
+  scores: z.object(Object.fromEntries(CRITIC_AREAS.map(k => [k, k === 'completeness' ? score.optional() : score]))).transform(s => ({...s, completeness: s.completeness ?? Math.min(s.coherence, s.ending)})),
   score,
   issues: list(z.object({area: text(30), where: text(200), problem: need(500), fix: text(500)}), 30),
   strengths: list(text(300), 10)

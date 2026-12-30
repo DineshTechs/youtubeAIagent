@@ -13,6 +13,7 @@ import {getAISettings} from '../services/ai/index.js';
 import {buildChannelProfile} from '../services/channelProfile.js';
 import {STRUCTURES, LANGUAGES, STYLES, ENDINGS} from '../services/storyStudio/catalog.js';
 import {ensureCatalog} from '../services/storyStudio/seed.js';
+import {CLASSICS, classicByKey, classicsFor} from '../services/storyStudio/classics.js';
 import {getStudioSettings, saveStudioSettings, STAGE_KEYS, STAGE_LABELS} from '../services/storyStudio/settings.js';
 import {DURATION_PRESETS, clampSeconds, clampWpm, wordBudget} from '../services/storyStudio/durations.js';
 import {queueStory, isQueued, failStale, resetFrom, editStory, applyManualEdit, STAGES} from '../services/storyStudio/engine.js';
@@ -35,6 +36,7 @@ r.get('/options', async (req, res) => {
     const meta = ai.providers || {};
     res.json({
       categories, templates, structures: STRUCTURES.map(s => ({key: s.key, name: s.name, beats: s.beats.map(([key, label, guidance]) => ({key, label, guidance}))})),
+      classics: CLASSICS.map(c => ({key: c.key, title: c.title, titleHi: c.titleHi, source: c.source, categories: c.categories, moral: c.moral})),
       languages: LANGUAGES, styles: STYLES, endings: ENDINGS, durations: DURATION_PRESETS, settings, stages: STAGE_KEYS.map(k => ({key: k, label: STAGE_LABELS[k]})),
       providers: Object.entries(meta).filter(([id]) => id !== 'mock').map(([id, m]) => ({id, name: m.name, configured: Boolean(m.configured), model: m.model || ''})),
       profiles: series.map(s => { const p = buildChannelProfile(s); return {id: String(s._id), name: s.name, language: p.language, videoStyle: p.content?.videoStyle || 'story'}; })
@@ -127,6 +129,9 @@ r.post('/stories', async (req, res) => {
     if (b.templateKey && !(await StoryTemplate.exists({key: String(b.templateKey), archived: {$ne: true}}))) return res.status(400).json({error: 'That template does not exist.'});
     if (b.structureKey && !STRUCTURES.some(s => s.key === b.structureKey)) return res.status(400).json({error: 'Unknown story structure.'});
     if (b.language && !LANGUAGES.some(l => l.key === b.language)) return res.status(400).json({error: 'Unknown language.'});
+    const mode = b.mode === 'adapt' ? 'adapt' : 'original';
+    if (mode === 'adapt' && b.classicKey && !classicByKey(b.classicKey)) return res.status(400).json({error: 'Unknown classic story.'});
+    if (mode === 'adapt' && !b.classicKey && !classicsFor(category.key).length) return res.status(400).json({error: 'This category has no classic stories; pick one from the list.'});
     const count = Math.min(5, Math.max(1, Math.round(Number(b.count) || 1)));
     const durationSec = clampSeconds(b.durationSec || 60), wpm = clampWpm(b.wpm || settings.wpm);
     const batchId = count > 1 ? new mongoose.Types.ObjectId().toString() : undefined;
@@ -136,8 +141,10 @@ r.post('/stories', async (req, res) => {
       audience: str(b.audience, 200), tone: str(b.tone, 120), endingStyle: ENDINGS[b.endingStyle] ? b.endingStyle : 'auto', characterNotes: str(b.characterNotes, 1500),
       status: 'queued', batchId, log: [{at: new Date(), level: 'info', message: 'Queued.'}]
     };
+    // Adapting with no classic chosen: a different classic of this category for each story.
+    const pool = classicsFor(category.key).sort(() => Math.random() - 0.5);
     const created = [];
-    for (let i = 0; i < count; i++) created.push(await StudioStory.create({...base, stages: Object.fromEntries(STAGES.map(s => [s, {status: 'pending'}]))}));
+    for (let i = 0; i < count; i++) created.push(await StudioStory.create({...base, mode, setting: b.setting === 'classic' ? 'classic' : 'modern', classicKey: mode === 'adapt' ? (b.classicKey || pool[i % pool.length].key) : '', stages: Object.fromEntries(STAGES.map(s => [s, {status: 'pending'}]))}));
     for (const s of created) queueStory(s._id);
     res.status(202).json({stories: created.map(s => ({_id: s._id, status: s.status})), batchId});
   } catch (e) { fail(res, e); }

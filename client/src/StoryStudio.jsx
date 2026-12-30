@@ -7,7 +7,7 @@ const STAGES = [['concept', 'Concept'], ['outline', 'Outline'], ['write', 'Story
 const SECTIONS = [['concept', 'Concept'], ['outline', 'Outline'], ['story', 'Story'], ['validation', 'Validation'], ['characters', 'Characters'], ['scenes', 'Scenes'], ['prompts', 'Image prompts'], ['log', 'Log']];
 const STATUS = {queued: 'Queued', generating: 'Being made', ready: 'Ready', 'needs-review': 'Needs review', failed: 'Failed'};
 const STATUS_PILL = {queued: 'status-planned', generating: 'status-script_generated', ready: 'status-approved', 'needs-review': 'status-awaiting_approval', failed: 'status-failed'};
-const AREA_LABELS = {grammar: 'Grammar', coherence: 'Coherence', logic: 'Logic', continuity: 'Characters', engagement: 'Engagement', hook: 'Hook', pacing: 'Pacing', repetition: 'No repetition', ending: 'Ending', category: 'Fits category', duration: 'Fits duration', language: 'Hindi language'};
+const AREA_LABELS = {grammar: 'Grammar', coherence: 'Coherence', logic: 'Logic', continuity: 'Characters', engagement: 'Engagement', hook: 'Hook', pacing: 'Pacing', repetition: 'No repetition', ending: 'Ending', completeness: 'Completeness', category: 'Fits category', duration: 'Fits duration', language: 'Hindi language'};
 const EMPTY_CHAR = {name: '', age: '', gender: '', role: '', personality: '', appearance: '', clothing: '', speakingStyle: '', relationships: '', background: ''};
 const countWords = t => String(t || '').replace(/[।॥.,!?;:"“”'‘’()\[\]—–-]/g, ' ').split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 const fmtSec = s => (s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${s} s`);
@@ -29,7 +29,7 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
   const [section, setSection] = useState('story');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState('');
-  const [form, setForm] = useState({categoryKey: 'moral', language: 'hi', style: 'simple', durationSec: 60, custom: '', audience: '', templateKey: '', structureKey: '', tone: '', endingStyle: 'auto', characterNotes: '', idea: '', count: 1});
+  const [form, setForm] = useState({categoryKey: 'moral', language: 'hi', style: 'simple', durationSec: 60, custom: '', audience: '', templateKey: '', structureKey: '', tone: '', endingStyle: 'auto', characterNotes: '', idea: '', count: 1, mode: 'original', classicKey: '', setting: 'modern'});
   const [draft, setDraft] = useState(null);       // editable copy of the open story
   const [instruction, setInstruction] = useState('');
   const [endStyle, setEndStyle] = useState('happy');
@@ -72,6 +72,8 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
   const wpm = settings?.wpm || 135;
   const seconds = Number(form.durationSec === 'custom' ? form.custom : form.durationSec) || 60;
   const category = opts?.categories?.find(c => c.key === form.categoryKey);
+  const classicsHere = (opts?.classics || []).filter(c => c.categories.includes(form.categoryKey));
+  const selectedClassic = (opts?.classics || []).find(c => c.key === form.classicKey);
   const textDirty = draft && story && (draft.hook !== (story.hook || '') || draft.paragraphs.join('\n\n') !== (story.paragraphs || []).join('\n\n'));
   const dirty = draft && story && (textDirty || draft.title !== (story.title || '') || JSON.stringify(draft.characters) !== JSON.stringify((story.characters || []).map(c => ({...EMPTY_CHAR, ...c, age: c.age ?? ''}))) || JSON.stringify(draft.scenes.map(s => s.imagePrompt)) !== JSON.stringify((story.scenes || []).map(s => s.imagePrompt)) || draft.tags !== (story.tags || []).join(', '));
   const busyStory = !story || ['queued', 'generating'].includes(story.status);
@@ -133,7 +135,7 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
   return <div className="stack studio">
     <section className="card">
       <div className="row spread">
-        <div><h2>Hindi Story Studio</h2><p className="muted small">Original short stories made in stages: concept, outline, full story, a critic and a Hindi language check (revised up to {settings.maxRevisions} times below {settings.threshold}/100), then scenes with picture prompts. Edit anything, export it, or send it to a video.</p></div>
+        <div><h2>Hindi Story Studio</h2><p className="muted small">Original stories, or public-domain classics retold, made in stages: concept, story spine and outline, full story, a critic and a Hindi language check (revised up to {settings.maxRevisions} times below {settings.threshold}/100), then scenes with picture prompts. Edit anything, export it, or send it to a video.</p></div>
         <div className="studioViews" role="tablist">{[['stories', 'Stories'], ['catalog', 'Categories & templates'], ['settings', 'Studio settings']].map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'small' : 'ghost small'} onClick={() => setView(k)}>{l}</button>)}</div>
       </div>
       {msg && <p className="studioMsg" role="status">{msg}</p>}
@@ -147,6 +149,10 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
         <form className="card" onSubmit={generate}>
           <h3>New story</h3>
           <div className="formGrid">
+            <label className="field wide"><span>Story source</span><select value={form.mode} onChange={e => setForm(f => ({...f, mode: e.target.value, classicKey: ''}))}><option value="original">Original story (a classic of the same kind is used as a reference for completeness)</option><option value="adapt">Adapt a classic (public-domain Panchatantra, Jataka, Akbar-Birbal, Aesop…)</option></select></label>
+            {form.mode === 'adapt' && <label className="field wide"><span>Classic to adapt</span><select value={form.classicKey} onChange={e => setForm(f => ({...f, classicKey: e.target.value}))}><option value="">{classicsHere.length ? `Any from this category (${classicsHere.length})` : 'Pick one (none in this category)'}</option>{(classicsHere.length ? classicsHere : opts.classics).map(c => <option key={c.key} value={c.key}>{c.titleHi} · {c.title} ({c.source})</option>)}{classicsHere.length > 0 && <optgroup label="Other classics">{opts.classics.filter(c => !classicsHere.includes(c)).map(c => <option key={c.key} value={c.key}>{c.titleHi} · {c.title} ({c.source})</option>)}</optgroup>}</select></label>}
+            {form.mode === 'adapt' && <label className="field"><span>Setting</span><select value={form.setting} onChange={e => setForm(f => ({...f, setting: e.target.value}))}><option value="modern">Today's India (people instead of animals and kings)</option><option value="classic">Traditional (as in the original)</option></select></label>}
+            {form.mode === 'adapt' && selectedClassic && <p className="muted small field wide">Moral: {selectedClassic.moral}</p>}
             <label className="field"><span>Category</span><select value={form.categoryKey} onChange={e => setForm(f => ({...f, categoryKey: e.target.value}))}>{opts.categories.filter(c => !c.archived).map(c => <option key={c.key} value={c.key}>{c.nameHi ? `${c.nameHi} · ` : ''}{c.name}</option>)}</select></label>
             <label className="field"><span>Language</span><select value={form.language} onChange={e => setForm(f => ({...f, language: e.target.value}))}>{opts.languages.map(l => <option key={l.key} value={l.key}>{l.name}</option>)}</select></label>
             <label className="field"><span>Narration style</span><select value={form.style} onChange={e => setForm(f => ({...f, style: e.target.value}))} disabled={form.language !== 'hi'}><option value="simple">Simple conversational Hindi</option><option value="standard">Standard Hindi</option><option value="hinglish">Hindi with natural Hinglish dialogue</option></select></label>
@@ -162,7 +168,7 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
             <label className="field"><span>Number of stories</span><select value={form.count} onChange={e => setForm(f => ({...f, count: Number(e.target.value)}))}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
           </div>
           <p className="muted small">About {Math.round(seconds * wpm / 60)} words for {fmtSec(seconds)} at {wpm} words a minute. Each story takes about 6–14 AI calls.</p>
-          <button disabled={busy === 'generate' || (form.durationSec === 'custom' && !(Number(form.custom) >= 15))}>{busy === 'generate' ? 'Queuing…' : form.count > 1 ? `Generate ${form.count} stories` : 'Generate story'}</button>
+          <button disabled={busy === 'generate' || (form.durationSec === 'custom' && !(Number(form.custom) >= 15)) || (form.mode === 'adapt' && !form.classicKey && !classicsHere.length)}>{busy === 'generate' ? 'Queuing…' : form.count > 1 ? `Generate ${form.count} stories` : 'Generate story'}</button>
         </form>
 
         <section className="card">
@@ -205,13 +211,13 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
           <div className="studioSections" role="tablist">{SECTIONS.map(([k, l]) => <button key={k} role="tab" aria-selected={section === k} className={section === k ? 'small' : 'ghost small'} onClick={() => setSection(k)}>{l}{k === 'validation' && story.quality?.score != null ? ` ${story.quality.score}` : ''}{k === 'scenes' && story.scenes?.length ? ` (${story.scenes.length})` : ''}</button>)}</div>
 
           {section === 'concept' && <div className="studioSection">{story.concept ? <dl className="studioDl">
-            <dt>Premise</dt><dd>{story.concept.premise}</dd><dt>Conflict</dt><dd>{story.concept.conflict}</dd><dt>Emotional impact</dt><dd>{story.concept.emotionalImpact || '—'}</dd><dt>Expected ending</dt><dd>{story.concept.expectedEnding}</dd>
+            {story.concept.basedOn ? <><dt>Based on</dt><dd>{story.concept.basedOn} — public domain, retold in new words</dd></> : null}<dt>Premise</dt><dd>{story.concept.premise}</dd><dt>Conflict</dt><dd>{story.concept.conflict}</dd><dt>Emotional impact</dt><dd>{story.concept.emotionalImpact || '—'}</dd><dt>Expected ending</dt><dd>{story.concept.expectedEnding}</dd>
             <dt>Category</dt><dd>{opts.categories.find(c => c.key === story.categoryKey)?.name || story.categoryKey}</dd><dt>Template / structure</dt><dd>{opts.templates.find(t => t.key === story.templateKey)?.name || 'Category default'} · {opts.structures.find(s => s.key === story.structureKey)?.name || story.structureKey || '—'}</dd>
             <dt>Settings</dt><dd>{opts.languages.find(l => l.key === story.language)?.name} · {story.style} · {fmtSec(story.durationSec)} (about {story.targetWords} words) · ending: {story.endingStyle}{story.audience ? ` · for ${story.audience}` : ''}{story.tone ? ` · ${story.tone}` : ''}</dd>
             {story.idea && <><dt>Your idea</dt><dd>{story.idea}</dd></>}
           </dl> : <p className="muted">No concept yet.</p>}</div>}
 
-          {section === 'outline' && <div className="studioSection">{story.outline ? <><p><b>Hook:</b> {story.outline.hook}</p><ol className="studioBeats">{story.outline.beats.map((b, i) => <li key={i}><b>{b.label || b.key}</b> {b.summary}{b.characters?.length ? <span className="muted small"> ({b.characters.join(', ')})</span> : null}</li>)}</ol><button className="ghost small" disabled={busyStory || !!busy} onClick={() => window.confirm('Write the story again from this outline? The current text is replaced.') && retry('write')}>Write the story again from this outline</button></> : <p className="muted">No outline yet.</p>}</div>}
+          {section === 'outline' && <div className="studioSection">{story.outline ? <><p><b>Hook:</b> {story.outline.hook}</p>{story.outline.spine && <><h4>Story spine</h4><ol className="studioBeats">{[['onceUponATime', 'Once upon a time'], ['everyDay', 'Every day'], ['oneDay', 'One day'], ['becauseOfThat', 'Because of that'], ['becauseOfThatAgain', 'Because of that'], ['untilFinally', 'Until finally (climax)'], ['everSinceThen', 'Ever since then (new normal)']].map(([k, l]) => <li key={k}><b>{l}</b> {story.outline.spine[k]}</li>)}</ol></>}{story.outline.promises?.length ? <><h4>Set-ups and pay-offs</h4><ul className="studioIssues">{story.outline.promises.map((p, i) => <li key={i}>{p.setup} <span className="muted">→ {p.payoff}</span></li>)}</ul></> : null}<h4>Beats</h4><ol className="studioBeats">{story.outline.beats.map((b, i) => <li key={i}><b>{b.label || b.key}</b> {b.summary}{b.characters?.length ? <span className="muted small"> ({b.characters.join(', ')})</span> : null}</li>)}</ol><button className="ghost small" disabled={busyStory || !!busy} onClick={() => window.confirm('Write the story again from this outline? The current text is replaced.') && retry('write')}>Write the story again from this outline</button></> : <p className="muted">No outline yet.</p>}</div>}
 
           {section === 'story' && <div className="studioSection">
             {!draft.paragraphs.length ? <p className="muted">{busyStory ? 'The story is being written…' : 'No story text yet.'}</p> : <>
@@ -237,7 +243,7 @@ export default function StoryStudio({api, apiBase = '/api', onOpenVideo}) {
           {section === 'validation' && <div className="studioSection">{story.quality ? <>
             <div className="row spread"><p><b className={story.quality.pass ? 'good' : 'warnText'}>{story.quality.score}/100 — {story.quality.pass ? 'passes' : `below the bar of ${story.quality.threshold}`}</b>{story.quality.penalty ? <span className="muted small"> (includes −{story.quality.penalty} from the app's own checks)</span> : null}</p>
               <button className="ghost small" disabled={busyStory || !!busy || dirty} onClick={() => aiAction('check', {}, 'Checked again.')}>{busy === 'check' ? 'Checking…' : 'Check again'}</button></div>
-            <p className="muted small">Score = 70% story critic + 30% Hindi language check, minus the app's own findings. An AI score is a guide, not a guarantee of correct grammar or facts.{story.critic?.provider ? ` Critic: ${story.critic.provider}.` : ''}{story.languageCheck?.provider ? ` Language: ${story.languageCheck.provider}.` : ''}</p>
+            <p className="muted small">Score = 70% story critic + 30% Hindi language check, minus the app's own findings; every area must also reach {story.quality.minArea || 0}. An AI score is a guide, not a guarantee of correct grammar or facts.{story.critic?.provider ? ` Critic: ${story.critic.provider}.` : ''}{story.languageCheck?.provider ? ` Language: ${story.languageCheck.provider}.` : ''}</p>
             {story.quality.blocking?.length ? <p className="studioMsg bad">Does not pass: {story.quality.blocking.join(' ')}</p> : null}
             <div className="studioScores">{Object.entries(AREA_LABELS).map(([k, l]) => <Score key={k} label={l} value={story.quality[k]}/>)}</div>
             <h4>Story critic</h4>{story.critic?.issues?.length ? <ul className="studioIssues">{story.critic.issues.map((x, i) => <li key={i}><b>{x.area}</b>{x.where ? <> · “{x.where}”</> : null}: {x.problem}{x.fix ? <span className="muted"> → {x.fix}</span> : null}</li>)}</ul> : <p className="muted small">No problems listed.</p>}
@@ -300,10 +306,11 @@ function StudioSettings({opts, api, onSaved, onError}) {
     <h3>Studio settings</h3>
     <div className="formGrid four">
       <label className="field"><span>Quality bar (score out of 100)</span><input type="number" min="50" max="100" value={s.threshold} onChange={e => setS(x => ({...x, threshold: Number(e.target.value)}))}/></label>
+      <label className="field"><span>Every area at least</span><input type="number" min="0" max="95" value={s.minArea} onChange={e => setS(x => ({...x, minArea: Number(e.target.value)}))}/></label>
       <label className="field"><span>Automatic revisions (0–3)</span><input type="number" min="0" max="3" value={s.maxRevisions} onChange={e => setS(x => ({...x, maxRevisions: Number(e.target.value)}))}/></label>
       <label className="field"><span>Narration speed (words a minute)</span><input type="number" min="80" max="200" value={s.wpm} onChange={e => setS(x => ({...x, wpm: Number(e.target.value)}))}/></label>
     </div>
-    <p className="muted small">Hindi narration is usually 125–145 words a minute. Each revision costs one rewrite and two checks.</p>
+    <p className="muted small">A story passes when its score reaches the bar and every area (logic, completeness, hook…) reaches the minimum. Hindi narration is usually 125–145 words a minute. Each revision costs one rewrite and two checks.</p>
     <h4>Which AI does each stage</h4>
     <p className="muted small">“Automatic” uses your Script AI order (Settings → AI providers); the critic and language check use your Script check order, so a different AI reviews the writer. A cheaper model for the concept and a stronger one for writing and checks keeps costs down. The model field is optional (empty = the model set for that AI).</p>
     <table className="usageTable studioStageTable"><thead><tr><th>Stage</th><th>AI</th><th>Model (optional)</th><th>If it fails, try the others</th></tr></thead><tbody>

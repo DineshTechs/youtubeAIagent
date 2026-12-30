@@ -10,11 +10,12 @@ export const STAGE_KEYS = ['concept', 'write', 'critic', 'language', 'revise', '
 export const STAGE_LABELS = {concept: 'Story concept and outline', write: 'Story writing', critic: 'Story critic', language: 'Hindi language check', revise: 'Story revision', scenes: 'Scene and picture prompts'};
 // Checks use the quality-check order by default, so a different AI reviews the writer.
 export const REVIEW_STAGES = new Set(['critic', 'language']);
-export const DEFAULTS = {threshold: 85, maxRevisions: 3, wpm: DEFAULT_WPM, stages: Object.fromEntries(STAGE_KEYS.map(k => [k, {provider: 'auto', model: '', fallback: true}]))};
+export const DEFAULTS = {threshold: 85, minArea: 80, maxRevisions: 3, wpm: DEFAULT_WPM, stages: Object.fromEntries(STAGE_KEYS.map(k => [k, {provider: 'auto', model: '', fallback: true}]))};
 
 export function normalizeStudioSettings(raw = {}) {
-  const out = {threshold: DEFAULTS.threshold, maxRevisions: DEFAULTS.maxRevisions, wpm: DEFAULTS.wpm, stages: {}};
+  const out = {threshold: DEFAULTS.threshold, minArea: DEFAULTS.minArea, maxRevisions: DEFAULTS.maxRevisions, wpm: DEFAULTS.wpm, stages: {}};
   const t = Math.round(Number(raw.threshold)); if (Number.isFinite(t)) out.threshold = Math.min(100, Math.max(50, t));
+  const a = Math.round(Number(raw.minArea)); if (Number.isFinite(a)) out.minArea = Math.min(95, Math.max(0, a));
   const m = Math.round(Number(raw.maxRevisions)); if (Number.isFinite(m)) out.maxRevisions = Math.min(3, Math.max(0, m));
   if (raw.wpm !== undefined) out.wpm = clampWpm(raw.wpm);
   for (const k of STAGE_KEYS) {

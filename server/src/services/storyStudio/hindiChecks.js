@@ -56,6 +56,9 @@ export function hindiChecks({paragraphs = [], hook = '', language = 'hi', budget
     if (/[0-9]/.test(script) && /[\u0966-\u096F]/u.test(script)) add('punctuation', 'warning', 'Both 0-9 and ०-९ digits are used; pick one.');
   }
 
+  // A short hook (30 Dec 2026): a long first line makes the opening scene drag.
+  const hookWords = countWords(hook);
+  if (hookWords > 15) add('hook', 'error', `The hook is ${hookWords} words; keep the first line to 15 words or fewer.`, hook);
   // Words said twice in a row.
   for (let i = 1; i < wordList.length; i++) if (wordList[i] === wordList[i - 1] && NO_DOUBLE.has(wordList[i])) add('repetition', 'error', `"${wordList[i]} ${wordList[i]}" — a word repeated by mistake.`);
   // The same sentence twice in a row is always an error; anywhere else it is allowed only

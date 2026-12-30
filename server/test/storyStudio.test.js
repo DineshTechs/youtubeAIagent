@@ -117,7 +117,7 @@ function fakeAI({criticScores = [70, 90], failAt = null, calls}) {
       calls.push(label);
       if (failAt && label.includes(failAt)) throw new Error(`${failAt} is down`);
       if (label.includes('concept')) return {title: 'एक कप चाय', premise: 'एक चायवाला एक अजनबी की मदद करता है।', characters: [{name: 'Ravi', age: 24, gender: 'man', appearance: 'slim, short black hair', clothing: 'white kurta'}], conflict: 'पैसे नहीं', emotionalImpact: 'उम्मीद', expectedEnding: 'इनाम', structureKey: 'classic'};
-      if (label.includes('outline')) return {hook: goodStory.hook, beats: [{key: 'hook', label: 'Hook', summary: 'चाय'}, {key: 'problem', label: 'Problem', summary: 'पैसे नहीं'}, {key: 'lesson', label: 'Lesson', summary: 'मदद'}]};
+      if (label.includes('outline')) return {hook: goodStory.hook, spine: {onceUponATime: 'रवि', everyDay: 'चाय', oneDay: 'अजनबी', becauseOfThat: 'मुफ़्त चाय', becauseOfThatAgain: 'पैसे कम', untilFinally: 'होटल', everSinceThen: 'नई नौकरी'}, promises: [{setup: 'माँ की बात', payoff: 'मेहनत रंग लाई'}], beats: [{key: 'hook', label: 'Hook', summary: 'चाय'}, {key: 'problem', label: 'Problem', summary: 'पैसे नहीं'}, {key: 'lesson', label: 'Lesson', summary: 'मदद'}]};
       if (label.includes('write') || label.includes('revise')) return goodStory;
       if (label.includes('critic')) { const s = criticScores[Math.min(critics++, criticScores.length - 1)]; return {scores: {grammar: s, coherence: s, logic: s, characters: s, engagement: s, hook: s, pacing: s, repetition: s, ending: s, category: s, duration: s}, score: s, issues: s < 85 ? [{area: 'hook', where: 'उस दिन', problem: 'weak', fix: 'stronger'}] : []}; }
       if (label.includes('language')) return {score: 95, issues: []};
@@ -250,4 +250,42 @@ test('catalog and settings: 20 categories, 6 structures, templates; stage AIs an
   assert.deepEqual(s.stages.critic, {provider: 'auto', model: '', fallback: true});
   assert.equal(skillTokenBudget('Story Studio write (story generation)'), 8000);
   assert.equal(skillTokenBudget('Story Studio scenes'), 6000);
+});
+
+import {CLASSICS, classicByKey, classicsFor, referenceClassic} from '../src/services/storyStudio/classics.js';
+import {conceptInstruction, outlineInstruction, criticInstruction} from '../src/services/storyStudio/prompts.js';
+import {OutlineSchema} from '../src/services/storyStudio/schemas.js';
+test('30 Dec: classic library: complete spines, public-domain sources, used to adapt or as a reference', () => {
+  assert.ok(CLASSICS.length >= 30);
+  assert.equal(new Set(CLASSICS.map(c => c.key)).size, CLASSICS.length);
+  for (const c of CLASSICS) {
+    for (const k of ['onceUponATime', 'everyDay', 'oneDay', 'becauseOfThat', 'becauseOfThatAgain', 'untilFinally', 'everSinceThen']) assert.ok(c.spine[k]?.length > 10, `${c.key}.${k}`);
+    assert.ok(['Panchatantra', 'Jataka', 'Hitopadesha', 'Vikram-Betaal', 'Akbar-Birbal', 'Tenali Raman', 'Aesop'].includes(c.source), c.key);
+    for (const cat of c.categories) assert.ok(CATEGORIES.some(x => x.key === cat), `${c.key}: ${cat}`);
+    assert.ok(c.moral && /[\u0900-\u097F]/.test(c.titleHi));
+  }
+  assert.ok(classicsFor('panchatantra').length >= 10 && classicsFor('akbarBirbal').length >= 4);
+  assert.equal(referenceClassic('horror', 'x'), null);
+  assert.equal(referenceClassic('moral', 'abc').key, referenceClassic('moral', 'abc').key, 'stable for one story');
+  const budget = wordBudget(60, 135), category = CATEGORIES[0];
+  const adapt = conceptInstruction({category, budget, structures: STRUCTURES, recent: [], language: 'hi', mode: 'adapt', classic: classicByKey('lionHare'), setting: 'modern'});
+  assert.match(adapt, /ADAPT THIS CLASSIC \(Panchatantra, public domain\): "The Lion and the Clever Hare"/);
+  assert.match(adapt, /today's everyday India/); assert.match(adapt, /never copy a published retelling/);
+  const ref = conceptInstruction({category, budget, structures: STRUCTURES, recent: [], language: 'hi', mode: 'original', classic: classicByKey('goldenEggs')});
+  assert.match(ref, /For reference only/); assert.match(ref, /Do NOT retell it/);
+  assert.match(outlineInstruction({language: 'hi', beats: [{key: 'a', label: 'A', guidance: 'g'}]}), /"spine".*everSinceThen/s);
+  assert.match(criticInstruction({language: 'hi', category, budget, words: 100}), /completeness \(the story feels finished/);
+  assert.equal(OutlineSchema.safeParse({hook: 'h', beats: [{summary: 'a'}, {summary: 'b'}, {summary: 'c'}]}).success, false, 'the spine is required');
+});
+
+test('30 Dec: every area must reach the minimum; a long hook is an error; long sentences are split into shorter scenes', () => {
+  const critic = {score: 92, scores: {grammar: 95, coherence: 90, logic: 72, characters: 95, engagement: 92, hook: 90, pacing: 90, repetition: 95, ending: 90, completeness: 70, category: 95, duration: 95}};
+  const q = combineQuality({critic, language: {score: 95}, deterministic: {errors: 0, warnings: 0, issues: []}, threshold: 85, minArea: 80});
+  assert.ok(q.score >= 85); assert.equal(q.pass, false); assert.deepEqual(q.weakAreas, ['logic', 'completeness']);
+  const long = 'राहुल हर रात माँ के हाथ का खाना बिना छुए फेंक देता था, यह सोचकर कि उसे पसंद नहीं—जबकि सच यह था कि वह उस खाने को कभी ठीक से देख ही नहीं पाता था।';
+  assert.ok(hindiChecks({paragraphs: [long], hook: long, language: 'hi'}).issues.some(i => i.type === 'hook' && i.severity === 'error'));
+  const scenes = splitIntoScenes([long, P1, P2, P3], 60, 135);
+  assert.ok(scenes.every(s => s.words <= 22), JSON.stringify(scenes.map(s => s.words)));
+  assert.equal(scenes.map(s => s.narration).join(' ').replace(/\s+/g, ''), [long, P1, P2, P3].join(' ').replace(/\s+/g, ''));
+  assert.equal(normalizeStudioSettings({}).minArea, 80);
 });

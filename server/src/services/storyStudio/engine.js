@@ -12,6 +12,7 @@ import StoryValidation from '../../models/StoryValidation.js';
 import StoryGenerationHistory from '../../models/StoryGenerationHistory.js';
 import {aiEvents, studioScope} from '../ai/aiEvents.js';
 import {STRUCTURES, TEMPLATES} from './catalog.js';
+import {classicByKey, classicsFor, referenceClassic} from './classics.js';
 import {ensureCatalog} from './seed.js';
 import {getStudioSettings, REVIEW_STAGES} from './settings.js';
 import {wordBudget, countWords, secondsFor, sceneCountFor} from './durations.js';
@@ -85,6 +86,7 @@ function ctxFor(story, extra = {}) {
 }
 
 const storyText = story => ({title: story.title, hook: story.hook, paragraphs: story.paragraphs});
+const planOf = story => (story.outline?.spine ? {spine: story.outline.spine, promises: story.outline.promises || []} : undefined);
 const charactersText = chars => (chars || []).map(c => ({name: c.name, age: c.age, gender: c.gender, role: c.role, personality: c.personality, appearance: c.appearance, clothing: c.clothing, speakingStyle: c.speakingStyle, relationships: c.relationships}));
 
 // ---- Quality ----------------------------------------------------------------------------
@@ -92,22 +94,27 @@ const charactersText = chars => (chars || []).map(c => ({name: c.name, age: c.ag
 // Overall score: 70% the critic, 30% the language check, minus the app's own findings
 // (3 per error, 0.5 per warning, at most 15). A story below the bar, or with too many
 // words for its time or not in Devanagari, does not pass.
-export function combineQuality({critic, language, deterministic, threshold}) {
+// 30 Dec 2026: every area must also reach `minArea` (default 80), so a story with a weak
+// logic, completeness or hook score cannot pass on the strength of the others.
+export function combineQuality({critic, language, deterministic, threshold, minArea = 0}) {
   const penalty = Math.min(15, Math.round(deterministic.errors * 3 + deterministic.warnings * 0.5));
   const base = critic.score * 0.7 + language.score * 0.3;
   const score = Math.max(0, Math.min(100, Math.round(base - penalty)));
-  const blocking = deterministic.issues.filter(i => i.severity === 'error' && (i.type === 'length' || i.type === 'script'));
-  const quality = {score, threshold, pass: score >= threshold && !blocking.length, penalty, language: language.score, grammar: Math.round((critic.scores.grammar + language.score) / 2)};
+  const blocking = deterministic.issues.filter(i => i.severity === 'error' && ['length', 'script', 'hook'].includes(i.type)).map(i => i.message);
+  const weak = minArea ? [...CRITIC_AREAS.filter(k => Number(critic.scores[k]) < minArea).map(k => [k, critic.scores[k]]), ...(language.score < minArea ? [['language', language.score]] : [])] : [];
+  for (const [k, v] of weak) blocking.push(`${k} scored ${v} (every area needs ${minArea})`);
+  const quality = {score, threshold, minArea, pass: score >= threshold && !blocking.length, penalty, language: language.score, grammar: Math.round((critic.scores.grammar + language.score) / 2)};
   for (const k of CRITIC_AREAS) if (k !== 'grammar') quality[k] = critic.scores[k];
   quality.continuity = critic.scores.characters;
-  if (blocking.length) quality.blocking = blocking.map(i => i.message);
+  if (blocking.length) quality.blocking = blocking;
+  if (weak.length) quality.weakAreas = weak.map(([k]) => k);
   return quality;
 }
 
 async function runChecks(story, {settings, deps, round, reason}) {
   const {category} = await catalogFor(story, deps);
   const ctx = ctxFor(story, {category, words: countWords(story.paragraphs.join(' '))});
-  const input = {...storyText(story), characters: charactersText(story.characters)};
+  const input = {...storyText(story), characters: charactersText(story.characters), plan: planOf(story)};
   const deterministic = hindiChecks({paragraphs: story.paragraphs, hook: story.hook, language: ctx.language, budget: ctx.budget});
   // The AI that wrote (or last revised) the story checks it last, if at all.
   const writer = story.lastWriter || story.stages?.write?.provider || null;
@@ -116,14 +123,15 @@ async function runChecks(story, {settings, deps, round, reason}) {
     aiJson({provider: criticP, instruction: P.criticInstruction(ctx), input, label: 'critic (quality check)', schema: CriticSchema, storyId: story._id, stage: 'check', action: reason, deps}),
     aiJson({provider: languageP, instruction: P.languageInstruction(ctx), input: storyText(story), label: 'language check (quality check)', schema: LanguageSchema, storyId: story._id, stage: 'check', action: reason, deps})
   ]);
-  const quality = combineQuality({critic: critic.data, language: language.data, deterministic, threshold: settings.threshold});
+  const quality = combineQuality({critic: critic.data, language: language.data, deterministic, threshold: settings.threshold, minArea: settings.minArea});
   const Validation = deps.Validation || StoryValidation;
   await Validation.create({storyId: story._id, round, reason, score: quality.score, pass: quality.pass, threshold: settings.threshold, critic: critic.data, language: language.data, deterministic, criticProvider: critic.provider, languageProvider: language.provider}).catch(() => {});
   return {quality, critic: {...critic.data, provider: critic.provider}, languageCheck: {...language.data, provider: language.provider}, deterministic};
 }
 
-function problemsFor({critic, languageCheck, deterministic}) {
+function problemsFor({critic, languageCheck, deterministic, quality}) {
   const out = [];
+  for (const a of quality?.weakAreas || []) out.push(`[${a}] scored below ${quality.minArea}: fix what makes it weak${a === 'completeness' ? ' (show the climax as a scene, show the new normal after it, answer every question the hook raises, pay off every set-up)' : ''}.`);
   for (const i of critic?.issues || []) out.push(`[${i.area}] ${i.where ? `"${i.where}": ` : ''}${i.problem}${i.fix ? ` → ${i.fix}` : ''}`);
   for (const i of languageCheck?.issues || []) out.push(`[language: ${i.type}] "${i.text}" → "${i.fix}"${i.why ? ` (${i.why})` : ''}`);
   for (const i of deterministic?.issues || []) out.push(`[${i.type}] ${i.message}${i.text ? ` ("${i.text}")` : ''}`);
@@ -134,8 +142,17 @@ function problemsFor({critic, languageCheck, deterministic}) {
 
 // The app splits the narration itself (so every word is spoken exactly once, in order), by
 // sentences, into scenes of about equal length.
+// A sentence over 20 words is cut at a comma, dash or semicolon, so no scene runs too long.
+function shortPieces(sentence) {
+  if (countWords(sentence) <= 20) return [sentence];
+  const parts = sentence.split(/(?<=[,—;–])\s*/u).map(s => s.trim()).filter(Boolean);
+  const out = [];
+  for (const p of parts) { if (out.length && countWords(out[out.length - 1]) < 6) out[out.length - 1] += ` ${p}`; else out.push(p); }
+  if (out.length > 1 && countWords(out[out.length - 1]) < 5) out[out.length - 2] += ` ${out.pop()}`;
+  return out;
+}
 export function splitIntoScenes(paragraphs, seconds, wpm) {
-  const sentences = paragraphs.flatMap(p => splitSentences(p));
+  const sentences = paragraphs.flatMap(p => splitSentences(p)).flatMap(shortPieces);
   const count = Math.min(sentences.length, sceneCountFor(seconds));
   if (!count) return [];
   const total = sentences.reduce((n, s) => n + countWords(s), 0);
@@ -208,6 +225,16 @@ async function stage(story, name, fn) {
   }
 }
 
+// A story from your library in the same category that scored well, as an example of the
+// quality you liked (only its text, shortened).
+async function libraryExample(story, deps) {
+  const Model = deps.Story || StudioStory;
+  const q = Model.findOne?.({_id: {$ne: story._id}, inLibrary: true, categoryKey: story.categoryKey, 'quality.score': {$gte: 85}});
+  if (!q) return '';
+  const row = await q.sort({'quality.score': -1}).select('title script').lean().catch(() => null);
+  return row?.script ? `"${row.title}": ${String(row.script).replace(/\s+/g, ' ').slice(0, 1200)}` : '';
+}
+
 async function recentPremises(story, deps) {
   const Model = deps.Story || StudioStory;
   const rows = await Model.find({_id: {$ne: story._id}, 'concept.premise': {$exists: true}}).sort({createdAt: -1}).limit(15).select('title concept.premise').lean();
@@ -218,9 +245,13 @@ const STAGE_FNS = {
   async concept(story, {settings, deps}) {
     const {category} = await catalogFor(story, deps);
     const provider = await providerFor('concept', settings, deps);
-    const ctx = ctxFor(story, {category, structures: STRUCTURES, structureKey: story.structureKey, recent: await recentPremises(story, deps)});
+    const classic = story.mode === 'adapt' ? classicByKey(story.classicKey) : referenceClassic(category.key, String(story._id));
+    if (story.mode === 'adapt' && !classic) throw new StageError('concept', 'Pick a classic story to adapt.', {status: 400});
+    const ctx = ctxFor(story, {category, structures: STRUCTURES, structureKey: story.structureKey, recent: await recentPremises(story, deps), mode: story.mode, classic, setting: story.setting, example: await libraryExample(story, deps)});
     const {data, provider: who} = await aiJson({provider, instruction: P.conceptInstruction(ctx), input: {category: category.key}, label: 'concept', schema: ConceptSchema, storyId: story._id, stage: 'concept', deps});
     if (!STRUCTURES.some(s => s.key === data.structureKey)) data.structureKey = story.structureKey || category.structureKey || 'classic';
+    if (story.mode === 'adapt' && classic && !data.basedOn) data.basedOn = `${classic.title} (${classic.source})`;
+    if (story.mode !== 'adapt') data.basedOn = '';
     story.concept = data;
     story.title = data.title;
     story.characters = data.characters;
@@ -255,7 +286,7 @@ const STAGE_FNS = {
       const provider = await providerFor('revise', settings, deps);
       const problems = problemsFor(best.result);
       const ctx = ctxFor(story);
-      const {data, provider: reviser} = await aiJson({provider, instruction: P.reviseInstruction(ctx), input: {...best.text, characters: charactersText(story.characters), problems}, label: 'revise (story generation)', schema: RevisionSchema, storyId: story._id, stage: 'check', action: `revision ${round}`, deps});
+      const {data, provider: reviser} = await aiJson({provider, instruction: P.reviseInstruction(ctx), input: {...best.text, characters: charactersText(story.characters), plan: planOf(story), problems}, label: 'revise (story generation)', schema: RevisionSchema, storyId: story._id, stage: 'check', action: `revision ${round}`, deps});
       applyText(story, data);
       story.lastWriter = reviser || story.lastWriter;
       story.revisions = (story.revisions || 0) + 1;
@@ -350,7 +381,7 @@ export async function editStory(storyId, {action, index, instruction = '', endin
   if (story.status === 'generating' || story.status === 'queued') throw new StageError('', 'This story is still being made; wait until it is done.', {status: 409});
   const settings = deps.settings || await getStudioSettings();
   const note = String(instruction || '').slice(0, 600);
-  const base = {...storyText(story), characters: charactersText(story.characters)};
+  const base = {...storyText(story), characters: charactersText(story.characters), plan: planOf(story)};
   const off = listenFor(Model, story._id, {log: false});
   const run = fn => studioScope.run(String(story._id), fn).finally(off);
   await run(async () => {

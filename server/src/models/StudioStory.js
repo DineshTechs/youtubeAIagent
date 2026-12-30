@@ -13,6 +13,8 @@ const schema = new mongoose.Schema({
   durationSec: {type: Number, default: 60}, wpm: {type: Number, default: 135}, targetWords: Number,
   audience: {type: String, default: ''}, tone: {type: String, default: ''}, endingStyle: {type: String, default: 'auto'},
   characterNotes: {type: String, default: ''},
+  // 30 Dec 2026: 'original' or 'adapt' (retell a public-domain classic; see classics.js), and its setting.
+  mode: {type: String, enum: ['original', 'adapt'], default: 'original'}, classicKey: {type: String, default: ''}, setting: {type: String, enum: ['modern', 'classic'], default: 'modern'},
   concept: M, outline: M, hook: {type: String, default: ''}, paragraphs: {type: [String], default: []}, script: {type: String, default: ''},
   characters: {type: [character], default: []}, scenes: {type: [scene], default: []},
   quality: M, critic: M, languageCheck: M, deterministic: M,
