@@ -26,8 +26,32 @@ export function normalizeAutopilot(raw={},{timezone='Asia/Kolkata'}={}){
     // Don't make a new video while the previous one is still not published.
     waitForPublish:a.waitForPublish!==false,
     // Don't publish if the narration check failed (cut, wrong words, mixed voices).
-    checkNarration:a.checkNarration!==false
+    checkNarration:a.checkNarration!==false,
+    // When the times, days or time zone were last changed, or Autopilot was turned on.
+    // A slot whose time had already passed by then is never made (no surprise catch-up video).
+    changedAt:validDate(a.changedAt)
   };
+}
+const validDate=v=>{if(!v)return null;const d=new Date(v);return Number.isNaN(d.getTime())?null:d.toISOString();};
+const scheduleKey=s=>JSON.stringify([s.times,s.days,s.timezone]);
+// Keep or renew changedAt when the schedule is saved: renewed when the times, days or time
+// zone change, or Autopilot is turned on; otherwise the earlier value is kept.
+export function stampScheduleChange(prev,next,now=new Date()){
+  const before=prev?normalizeAutopilot(prev,{timezone:next.timezone}):null;
+  const changed=!before||scheduleKey(before)!==scheduleKey(next)||(next.enabled&&!before.enabled);
+  return {...next,changedAt:changed?now.toISOString():(before.changedAt||null)};
+}
+// Was this slot's time already over when the schedule was last changed?
+export function passedBeforeChange(slot,settings){
+  return Boolean(settings.changedAt)&&new Date(slot).getTime()<new Date(settings.changedAt).getTime();
+}
+// Local calendar day (YYYY-MM-DD) of a time in the profile's time zone.
+export function dayOf(date,timeZone){const z=zoned(new Date(date),timeZone);return `${z.y}-${String(z.m).padStart(2,'0')}-${String(z.d).padStart(2,'0')}`;}
+// Automatic runs that count toward a day's limit (one per set time): not skipped, failed or moved, not manual.
+export const COUNTED_RUN=r=>!r.manual&&!['SKIPPED','FAILED','MOVED'].includes(r.status);
+export function dayIsFull(slot,runs,settings){
+  const day=dayOf(slot,settings.timezone);
+  return runs.filter(r=>COUNTED_RUN(r)&&dayOf(r.slotAt,settings.timezone)===day).length>=settings.times.length;
 }
 
 // Slot times (UTC Date) around `now`: yesterday, today and tomorrow in the profile's time zone.

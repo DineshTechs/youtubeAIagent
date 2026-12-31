@@ -602,3 +602,24 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .navGroup{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 12px 4px}
 .factPhotos{display:grid;gap:6px;margin-top:6px}
 .factCtas{display:grid;gap:6px;margin-top:6px}
+
+/* Schedule tab (31 Dec 2026) */
+.schedChannels{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.schedChannel{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.schedChannel .row{width:100%}
+.schedChannel small{color:var(--muted);font-size:12.5px;font-weight:500}
+.field.inline{display:flex;align-items:center;gap:6px}.field.inline span{white-space:nowrap}
+.schedDay{margin-top:16px}.schedDay h4{margin:0 0 6px;font-size:13.5px;color:var(--muted);font-weight:600}
+.schedDay.today h4{color:var(--text,inherit)}
+.schedRow{display:grid;grid-template-columns:64px minmax(110px,170px) 1fr auto;gap:12px;align-items:center;padding:9px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;background:var(--bg)}
+.schedRow.past{opacity:.7}
+.schedTime{font-variant-numeric:tabular-nums}
+.schedName{display:flex;flex-direction:column;min-width:0}.schedName small{font-size:11.5px}
+.schedWhat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.schedTitle{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.schedLinks{display:flex;gap:6px}.schedLinks a{text-decoration:none}
+.pill.tone-done{background:var(--goodSoft);color:var(--good)}
+.pill.tone-plan,.pill.tone-busy{background:var(--infoSoft);color:var(--info)}
+.pill.tone-warn,.pill.tone-wait{background:var(--warnSoft);color:var(--warn)}
+.pill.tone-bad{background:var(--badSoft);color:var(--bad)}
+.pill.tone-plan,.pill.tone-busy,.pill.tone-done,.pill.tone-warn,.pill.tone-wait,.pill.tone-bad,.pill.tone-muted{text-transform:none;letter-spacing:0;font-size:11.5px;white-space:normal}
+@media (max-width:700px){.schedRow{grid-template-columns:56px 1fr}.schedWhat,.schedLinks{grid-column:1/-1}}

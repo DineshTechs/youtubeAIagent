@@ -4,6 +4,7 @@ import AiTest from './AiTest.jsx';
 import FactVideos from './FactVideos.jsx';
 import AiUsageTab from './AiUsageTab.jsx';
 import FormatTab from './FormatTab.jsx';
+import Schedule from './Schedule.jsx';
 import AiUsageCard, {VideoAiUsage} from './AiUsageCard.jsx';
 // On your PC the dashboard runs on Vite (:5173) and talks to the API on :4000.
 // On a server the built dashboard is served by the API itself, so it uses the same address.
@@ -329,6 +330,7 @@ function DiagnosticsExport({selected}){
 const NAV=[
   ['create','Create','Make a video now from a channel profile','Make'],
   ['videos','Videos','Review, approve and manage videos','Make'],
+  ['schedule','Schedule','Posting times, day by day, for every channel','Make'],
   ['truths','Harsh Truths','Harsh truths about people, relationships and respect','Formats'],
   ['money','Money Sense','Everyday money sense, scams and EMIs','Formats'],
   ['history','History & Why','India history and why things are the way they are','Formats'],
@@ -344,6 +346,7 @@ const NAV=[
 const NAV_ICONS={
   create:'M12 5v14M5 12h14',
   videos:'M4 6h11v12H4zM15 10l5-3v10l-5-3',
+  schedule:'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M8 14h3',
   profiles:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
   test:'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9',
   facts:'M4 5h16v12H4zM10 9l5 3-5 3zM8 21h8',
@@ -1197,6 +1200,7 @@ function App(){
    </div>}
 
    {tab==='test'&&<AiTest api={apiJson} apiBase={API} profiles={seriesList} defaultProfileId={selectedSeriesId}/>}
+   {tab==='schedule'&&<Schedule api={apiJson} onOpenVideo={id=>{setTab('videos');openVideo(id);}} onEditProfile={id=>{editProfile(id);setProfileSection('autopilot');}}/>}
    {['truths','money','history','quiz','factsFormat'].includes(tab)&&<FormatTab key={tab} api={apiJson} formatKey={tab==='factsFormat'?'facts':tab} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='usage'&&<AiUsageTab api={apiJson} profiles={seriesList} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}
    {tab==='facts'&&<FactVideos api={async(path,opts,r)=>{const j=await apiJson(path,opts,r);if(opts?.method==='PUT')await loadSeries();return j;}} storageBase={STORAGE} onOpenKeys={()=>{setTab('settings');setSettingsTab('providers')}} onOpenProfile={id=>id?editProfile(id):newProfile()} onOpenVideo={id=>{setTab('videos');openVideo(id);}}/>}

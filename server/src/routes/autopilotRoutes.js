@@ -1,6 +1,7 @@
 import {Router} from 'express';
-import {status,runNow,getRun,makeAnyway,tryAgain,nextSlot,bookVideo,setEnabled} from '../controllers/autopilotController.js';
+import {status,runNow,getRun,makeAnyway,tryAgain,nextSlot,bookVideo,setEnabled,schedule} from '../controllers/autopilotController.js';
 const r=Router();
+r.get('/schedule',schedule);
 r.get('/runs/:runId',getRun);
 r.post('/book/:videoId',bookVideo);
 r.get('/:seriesId/next-slot',nextSlot);

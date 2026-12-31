@@ -4,6 +4,7 @@ import {normalizeAutopilot,nextSlots} from '../services/autopilot/autopilotRules
 import {createRun,generateAnyway,retryRun} from '../services/autopilot/autopilotRunner.js';
 import {readiness} from '../services/youtube/youtubeAccount.js';
 import Video from '../models/Video.js';
+import {buildSchedule} from '../services/autopilot/scheduleView.js';
 import {slotSettingsFor,nextFreeSlot,formatWhen,parseWhen} from '../services/autopilot/publishSlots.js';
 
 async function load(id){const s=/^[a-f0-9]{24}$/i.test(String(id))?await Series.findById(id).lean():null;return s&&!s.archived?s:null;}
@@ -18,7 +19,7 @@ export async function status(req,res,next){try{
 export async function setEnabled(req,res,next){try{
   const s=await load(req.params.seriesId);if(!s)return res.status(404).json({error:'Channel profile not found.'});
   if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'enabled must be true or false.'});
-  await Series.updateOne({_id:s._id},{$set:{'autopilot.enabled':req.body.enabled}});
+  await Series.updateOne({_id:s._id},{$set:{'autopilot.enabled':req.body.enabled,...(req.body.enabled&&!s.autopilot?.enabled?{'autopilot.changedAt':new Date().toISOString()}:{})}});
   const settings=normalizeAutopilot({...(s.autopilot||{}),enabled:req.body.enabled},{timezone:s.uploadSettings?.timezone});
   res.json({ok:true,enabled:settings.enabled,nextSlots:nextSlots(settings)});
 }catch(e){next(e);}}
@@ -92,3 +93,17 @@ export async function bookVideo(req,res){try{
   catch(e){if(e?.code===11000)return res.status(409).json({error:`${label} is already used by another video. Pick another time.`});throw e;}
   res.status(201).json({ok:true,slotAt:at.toISOString(),label,timezone:settings.timezone});
 }catch(e){res.status(e.status||500).json({error:e.message});}}
+
+// GET /autopilot/schedule?back=2&ahead=7 → every channel's posting times, day by day (Schedule tab).
+export async function schedule(req,res,next){try{
+  const back=Math.max(0,Math.min(14,Number(req.query.back??2)||0)),ahead=Math.max(1,Math.min(30,Number(req.query.ahead??7)||7));
+  const now=new Date();const from=new Date(now.getTime()-back*86400000),to=new Date(now.getTime()+ahead*86400000);
+  from.setTime(from.getTime()-(from.getTime()%3600000));
+  const profiles=await Series.find({archived:{$ne:true}}).select('name autopilot uploadSettings').lean();
+  const ids=profiles.map(p=>p._id);
+  const runs=await AutopilotRun.find({seriesId:{$in:ids},slotAt:{$gte:from,$lte:to}}).select('seriesId slotAt status manual videoId youtubeVideoId error').lean();
+  const runVideoIds=runs.map(r=>r.videoId).filter(Boolean);
+  const videos=await Video.find({seriesId:{$in:ids},$or:[{_id:{$in:runVideoIds}},{scheduledAt:{$gte:from,$lte:to},status:{$in:['SCHEDULED','PUBLISHED']}}]}).select('seriesId title scheduledAt status youtubeVideoId youtubeDeletedAt').lean();
+  res.json(buildSchedule({profiles,runs,videos,from,to,now,timezone:profiles[0]?.uploadSettings?.timezone||'Asia/Kolkata'}));
+}catch(e){next(e);}}
+

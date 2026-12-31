@@ -5,7 +5,7 @@ import Series from '../../models/Series.js';
 import Video from '../../models/Video.js';
 import GenerationJob from '../../models/GenerationJob.js';
 import AutopilotRun from '../../models/AutopilotRun.js';
-import {normalizeAutopilot,dueSlots,autopilotProblems,uploadRequest,pickBlocker,waitingDecision,waitingMessage,heldMessage,UNPUBLISHED_STATUSES,SKIPPABLE_STATUSES,needsNewSlot,heldDecision,retryPlan,failedSlotButtons} from './autopilotRules.js';
+import {normalizeAutopilot,dueSlots,autopilotProblems,uploadRequest,pickBlocker,waitingDecision,waitingMessage,heldMessage,UNPUBLISHED_STATUSES,SKIPPABLE_STATUSES,needsNewSlot,heldDecision,retryPlan,failedSlotButtons,passedBeforeChange,dayIsFull} from './autopilotRules.js';
 import {nextFreeSlot} from './publishSlots.js';
 import {internalApi} from '../telegram/botRunner.js';
 import {notify} from '../telegram/notifier.js';
@@ -236,6 +236,11 @@ export async function tick(now=new Date()){
           // different slot; the original slot is intentionally left empty.
           const existing=await AutopilotRun.findOne({seriesId:series._id,slotAt:slot}).select('status').lean();
           if(existing)continue;
+          // A time that had already passed when you changed the schedule (or turned Autopilot on)
+          // is not made now; and a day never gets more automatic videos than it has set times.
+          if(passedBeforeChange(slot,settings)){await skipSlot(series,slot,'Skipped: this time had already passed when the Autopilot schedule was changed or turned on, so no catch-up video was made.');continue;}
+          const near=await AutopilotRun.find({seriesId:series._id,slotAt:{$gte:new Date(slot.getTime()-36*3600000),$lte:new Date(slot.getTime()+36*3600000)}}).select('slotAt status manual').lean();
+          if(dayIsFull(slot,near,settings)){await skipSlot(series,slot,`Skipped: this day already has ${settings.times.length} automatic video${settings.times.length>1?'s':''}, as many as its set times.`);continue;}
           if(settings.waitForPublish){
             const blocker=await blockerFor(series._id);
             if(blocker){await createWaitingRun(series,slot,blocker);continue;}
