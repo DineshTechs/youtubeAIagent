@@ -601,3 +601,4 @@ button.linkish{background:none;border:0;padding:0;color:var(--accent2);font-weig
 .factMore summary h3{display:inline}.factMore summary::before{content:'▸ ';color:var(--muted)}.factMore[open] summary::before{content:'▾ '}
 .navGroup{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 12px 4px}
 .factPhotos{display:grid;gap:6px;margin-top:6px}
+.factCtas{display:grid;gap:6px;margin-top:6px}

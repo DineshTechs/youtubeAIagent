@@ -31,7 +31,7 @@ test('fact profiles have their own settings, script rules and check', () => {
   const series = {name: 'Science', niche: 'Amazing Science facts', language: 'Hindi', channelProfile: {content: {videoStyle: 'facts', durationSec: 90}, factVideo: {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6}}};
   const p = buildChannelProfile(series);
   assert.equal(p.content.videoStyle, 'facts'); assert.ok(isFactProfile(p)); assert.ok(isFactStyle(p));
-  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false, scriptCheck: 'fact', formats: ['facts'], photoFormats: ['history', 'facts']});
+  assert.deepEqual(p.factVideo, {sources: ['pixabay'], aiFallback: false, minClipSeconds: 6, preferPortrait: true, aiOnly: false, scriptCheck: 'fact', formats: ['facts'], photoFormats: ['history', 'facts'], ctas: {}});
   assert.equal(factSettingsOf({factVideo: {aiOnly: true}}).aiOnly, true, '"AI pictures only"');
   assert.deepEqual(factSettingsOf({}).sources, ['pexels', 'pixabay']);
   const rule = sceneRule(90, {format: 'facts'});

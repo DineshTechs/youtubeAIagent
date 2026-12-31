@@ -14,6 +14,8 @@ const STEPS = [
 const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 'Pixabay, then Pexels'], ['pexels', 'Pexels only'], ['pixabay', 'Pixabay only'], ['ai', 'AI pictures only (no stock clips)']];
 const NAME = {pexels: 'Pexels', pixabay: 'Pixabay'};
 // 30 Dec 2026: the formats a channel rotates (server: utils/videoFormats.js).
+// Default ending lines (server: utils/videoFormats.js).
+const CTA_DEFAULTS = {facts: 'ऐसे ही रोचक तथ्यों के लिए चैनल को सब्सक्राइब करें', truths: 'ज़िंदगी की ऐसी ही कड़वी सच्चाइयों के लिए चैनल को सब्सक्राइब करें', money: 'पैसे की ऐसी ही काम की बातों के लिए चैनल को सब्सक्राइब करें', history: 'ऐसे ही "ऐसा क्यों?" के जवाबों के लिए चैनल को सब्सक्राइब करें', quiz: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें'};
 const FORMATS = [['facts', 'रोचक तथ्य · Amazing facts'], ['truths', 'कड़वे सच · Harsh truths'], ['money', 'पैसे की समझ · Money sense'], ['history', 'भारत का इतिहास · History & why'], ['quiz', 'पहेलियाँ · Riddles & quiz']];
 
 function Check({ok, children}) { return <li className={ok ? 'ok' : 'missing'}><span aria-hidden="true">{ok ? '✓' : '✕'}</span> {children}</li>; }
@@ -43,14 +45,14 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
   const profile = status?.profiles.find(p => p.id === pid) || null;
   useEffect(() => {
     if (!profile) { setForm(null); return; }
-    setForm({niche: profile.niche || '', formats: profile.factVideo?.formats || ['facts'], photoFormats: profile.factVideo?.photoFormats || ['history', 'facts'], sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
+    setForm({niche: profile.niche || '', formats: profile.factVideo?.formats || ['facts'], photoFormats: profile.factVideo?.photoFormats || ['history', 'facts'], ctas: {...(profile.factVideo?.ctas || {})}, sources: profile.factVideo?.aiOnly ? 'ai' : (profile.factVideo?.sources || ['pexels', 'pixabay']).join(','), aiFallback: profile.factVideo?.aiFallback !== false, minClipSeconds: profile.factVideo?.minClipSeconds || 4, preferPortrait: profile.factVideo?.preferPortrait !== false, scriptCheck: profile.factVideo?.scriptCheck === 'simple' ? 'simple' : 'fact'});
   }, [pid, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
     if (!profile || !form) return;
     setBusy(true); setMsg('');
     try {
-      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, factVideo: {formats: form.formats, photoFormats: form.photoFormats, ...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
+      await api(`/facts/profile/${profile.id}`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({niche: form.niche, factVideo: {formats: form.formats, photoFormats: form.photoFormats, ctas: form.ctas, ...(form.sources === 'ai' ? {aiOnly: true} : {aiOnly: false, sources: form.sources.split(',')}), aiFallback: form.aiFallback, scriptCheck: form.scriptCheck, minClipSeconds: Number(form.minClipSeconds) || 4, preferPortrait: form.preferPortrait}})}, 0);
       setMsg('Fact video settings saved for this profile.'); await load();
     } catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
@@ -79,6 +81,10 @@ export default function FactVideos({api, storageBase = '', onOpenKeys, onOpenPro
         <div className="formSection"><h4>1. Formats</h4>
           <div className="row factFormats">{FORMATS.map(([k, name]) => <label key={k} className="row small"><input type="checkbox" checked={form.formats.includes(k)} onChange={e => setForm(f => { const next = e.target.checked ? [...f.formats, k] : f.formats.filter(x => x !== k); return {...f, formats: next.length ? FORMATS.map(x => x[0]).filter(x => next.includes(x)) : f.formats}; })}/> {name}</label>)}</div>
           <p className="muted small">After changing the formats, press <b>New topic queue</b> below so the queue has topics for each of them.</p>
+          <div className="factCtas"><b className="small">Ending line for each format</b>
+            {FORMATS.filter(([k]) => form.formats.includes(k)).map(([k, name]) => <label key={k} className="field"><span>{name}</span><input value={form.ctas[k] || ''} placeholder={CTA_DEFAULTS[k]} onChange={e => setForm(f => ({...f, ctas: {...f.ctas, [k]: e.target.value}}))}/></label>)}
+            <p className="muted small">The last line of every video of that format. Empty = the line shown in grey.</p>
+          </div>
           <label className="field"><span>What the channel is about (used for topics)</span><input value={form.niche} onChange={e => setForm(f => ({...f, niche: e.target.value}))} placeholder="e.g. कड़वे सच, पैसे की समझ, भारत का इतिहास और पहेलियाँ"/></label>
         </div>
         <div className="formSection"><h4>2. Pictures</h4>

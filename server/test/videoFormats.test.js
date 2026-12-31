@@ -63,3 +63,16 @@ test('topic queue: labelled topics rotate the formats; a profile keeps its forma
   assert.deepEqual(factSettingsOf({factVideo: {formats: ['quiz', 'nope', 'quiz', 'money']}}).formats, ['quiz', 'money']);
   assert.deepEqual(cleanFormats([]), ['facts']);
 });
+
+import {ctaFor} from '../src/utils/videoFormats.js';
+import {profileDirectives} from '../src/services/channelProfile.js';
+test('31 Dec: the ending line follows the video\'s format, not the channel\'s old single line', () => {
+  const kalyug = {content: {callToAction: 'ज़िंदगी की ऐसी ही कड़वी सच्चाइयों के लिए चैनल को सब्सक्राइब करें', factFormat: 'facts'}, factVideo: {formats: ['facts', 'truths', 'money', 'history', 'quiz']}};
+  assert.equal(ctaFor(kalyug), FORMATS.facts.cta);
+  assert.equal(ctaFor({...kalyug, content: {...kalyug.content, factFormat: 'quiz'}}), FORMATS.quiz.cta);
+  assert.equal(ctaFor({...kalyug, factVideo: {...kalyug.factVideo, ctas: {facts: 'मेरी अपनी लाइन'}}}), 'मेरी अपनी लाइन');
+  assert.equal(ctaFor({content: {callToAction: 'Follow for more', factFormat: 'facts'}, factVideo: {formats: ['facts']}}), 'Follow for more', 'one format: the channel line');
+  const d = String(profileDirectives(kalyug));
+  assert.match(d, /ऐसे ही रोचक तथ्यों/); assert.doesNotMatch(d, /कड़वी सच्चाइयों/);
+  assert.deepEqual(factSettingsOf({factVideo: {ctas: {money: ' पैसे वाली लाइन ', nope: 'x', quiz: ''}}}).ctas, {money: 'पैसे वाली लाइन'});
+});

@@ -1,3 +1,4 @@
+import {ctaFor} from '../utils/videoFormats.js';
 import {factSettingsOf} from '../utils/stockClips.js';
 import {characterDirectives} from '../utils/characterRules.js';
 import {retentionDirectives} from '../utils/retention.js';
@@ -69,8 +70,8 @@ export function depthDirectives(t){
 
 export function profileDirectives(profile={}){
   const out=[];
-  const cta=String(profile?.content?.callToAction||'').trim();
-  if(cta&&cta!=='Natural and relevant to the channel')out.push(`End the final scene with this call to action, phrased naturally in the video language: ${cta}.`);
+  const cta=ctaFor(profile);
+  if(cta)out.push(`End the final scene with this call to action for this video's format, phrased naturally in the video language: ${cta}.`);
   const avoid=Array.isArray(profile?.editorial?.avoidTopics)?profile.editorial.avoidTopics.filter(Boolean):[];
   if(avoid.length)out.push(`Never cover, mention or show these topics/words: ${avoid.join('; ')}.`);
   // Viewer-retention rules (hook, length, loop ending, multi-part stories, what worked before).

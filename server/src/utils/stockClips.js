@@ -13,7 +13,8 @@ export const DEFAULT_FACT_SETTINGS = {
   aiOnly: false,                     // 28 Dec 2026: no stock search at all, AI pictures for every scene
   scriptCheck: 'fact',               // 'fact' = AI fact check (default) | 'simple' = MoneyPrinterTurbo way, no AI check
   formats: ['facts'],                // 30 Dec 2026: video formats that take turns (see videoFormats.js)
-  photoFormats: ['history', 'facts'] // 31 Dec 2026: formats that use real Unsplash photos (AI pictures for the rest)
+  photoFormats: ['history', 'facts'], // 31 Dec 2026: formats that use real Unsplash photos (AI pictures for the rest)
+  ctas: {}                          // 31 Dec 2026: the channel's own ending line per format (empty = the format's default)
 };
 export function factSettingsOf(profile = {}) {
   const f = profile?.factVideo || {};
@@ -26,6 +27,7 @@ export function factSettingsOf(profile = {}) {
     aiOnly: f.aiOnly === true,
     scriptCheck: f.scriptCheck === 'simple' ? 'simple' : 'fact',
     formats: cleanFormats(f.formats),
+    ctas: Object.fromEntries(Object.entries(f.ctas && typeof f.ctas === 'object' ? f.ctas : {}).filter(([k, v]) => FORMAT_KEYS.includes(k) && String(v || '').trim()).map(([k, v]) => [k, String(v).trim().slice(0, 160)])),
     photoFormats: Array.isArray(f.photoFormats) ? [...new Set(f.photoFormats.map(String).filter(k => FORMAT_KEYS.includes(k)))] : [...DEFAULT_FACT_SETTINGS.photoFormats]
   };
 }

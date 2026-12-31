@@ -11,6 +11,7 @@ const STOCK = 'Each scene ALSO has "stockQuery": 2-4 plain English words describ
 export const FORMATS = {
   facts: {
     name: 'Amazing facts', nameHi: 'रोचक तथ्य',
+    cta: 'ऐसे ही रोचक तथ्यों के लिए चैनल को सब्सक्राइब करें',
     topic: 'a specific, surprising subject that has 4-6 true, well-established amazing facts (a creature, a natural wonder, the human body, space, an invention), said as a curious question or a short title',
     rule: () => 'tell it in this order: (1) the hook, a surprising question or fact that makes the viewer want to know more; (2) 4-6 amazing facts on the topic, one per scene (a big fact may take two scenes): say the fact, then WHY or HOW it happens in simple words, with an everyday comparison the viewer can picture; (3) save the most surprising fact for last; (4) end with one line inviting the viewer to comment which fact surprised them most. Use ONLY true, well-established facts that scientists agree on; never invent numbers, dates, names or studies, and if something is uncertain, say "scientists believe"',
     checks: [
@@ -25,6 +26,7 @@ export const FORMATS = {
   },
   truths: {
     name: 'Harsh truths', nameHi: 'कड़वे सच',
+    cta: 'ज़िंदगी की ऐसी ही कड़वी सच्चाइयों के लिए चैनल को सब्सक्राइब करें',
     topic: 'one harsh truth about people, relationships, money or respect, as a title with a number of points, e.g. "लोग आपकी इज़्ज़त क्यों नहीं करते — 4 कड़वे सच"',
     rule: () => 'tell it in this order: (1) the hook: one harsh truth said boldly, or a question that hits home (e.g. "लोग आपकी इज़्ज़त क्यों नहीं करते?"); (2) 3-5 points, one per scene: say the point, then WHY people behave like that, with one quick everyday example the viewer recognises (at work, in the family, with friends, with money) - a situation in one sentence, not a story with named characters; (3) the strongest point last; (4) one short line to remember, then ask viewers to comment which point is true in their life. It is based on common human experience, NOT science: never invent studies, statistics or "psychologists say", never diagnose anyone or make medical claims; never insult or stereotype any gender, religion, caste, region or group; honest, never cruel',
     checks: [
@@ -39,6 +41,7 @@ export const FORMATS = {
   },
   money: {
     name: 'Money sense', nameHi: 'पैसे की समझ',
+    cta: 'पैसे की ऐसी ही काम की बातों के लिए चैनल को सब्सक्राइब करें',
     topic: 'one everyday money topic for Indians (saving, EMI and loans, interest, inflation, UPI and online scams, budgeting, insurance basics), as a title, e.g. "EMI का जाल: 3 बातें जो बैंक नहीं बताता"',
     rule: () => 'tell it in this order: (1) the hook: a common money mistake or a surprising money fact; (2) 3-5 points, one per scene, each with a simple worked example in rupees with round numbers (e.g. ₹1,000 a month for 10 years); (3) one practical step the viewer can take today; (4) end naturally with "यह सामान्य जानकारी है, बड़ा फ़ैसला लेने से पहले किसी जानकार से सलाह लें" (or the same in the narration language) and ask viewers to comment. Use only well-established facts that hold in India (how interest, EMI, inflation, UPI and common scams work); never name a stock, fund, coin, app, bank or company to buy or use; never promise returns; for rates, limits and rules that change, say that they change and to check the current one; never present the narrator as a financial adviser or expert',
     checks: [
@@ -53,6 +56,7 @@ export const FORMATS = {
   },
   history: {
     name: 'India history & why', nameHi: 'भारत का इतिहास और "ऐसा क्यों?"',
+    cta: 'ऐसे ही "ऐसा क्यों?" के जवाबों के लिए चैनल को सब्सक्राइब करें',
     topic: 'one question about India\'s history or why something in India is the way it is (trains, roads, money, names, buildings, customs), e.g. "ट्रेन के आख़िरी डिब्बे पर X क्यों लिखा होता है?"',
     rule: () => 'tell it in this order: (1) the hook: the question, asked so the viewer wants the answer; (2) the answer, then 2-4 connected facts that explain it, one per scene, with when and who only when certain; (3) the most surprising fact last; (4) ask viewers to comment what else they want explained. Use only well-documented history and facts; say a legend is a legend ("कहा जाता है"); never invent dates, numbers, names or quotes; stay neutral and respectful about religions, castes, communities and regions; no claims that take a side in a dispute',
     checks: [
@@ -67,6 +71,7 @@ export const FORMATS = {
   },
   quiz: {
     name: 'Riddles & quiz', nameHi: 'पहेलियाँ और क्विज़',
+    cta: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें',
     topic: 'a theme for 3 riddles or general-knowledge questions, e.g. "3 पहेलियाँ जो 90% लोग नहीं सुलझा पाते" or "भारत के बारे में 3 सवाल"',
     sceneCount: 11, sceneRule: 'exactly 11 scenes',
     rule: () => 'exactly 3 questions (riddles - पहेलियाँ - or general-knowledge questions on one theme), from easy to hard, laid out as exactly 11 scenes: scene 1 is the hook (e.g. "सिर्फ़ 10% लोग तीनों सवालों का सही जवाब दे पाते हैं"); then for each question three scenes: a QUESTION scene (read the question clearly in one or two sentences; its onScreenText is the question, short), a COUNTDOWN scene whose narration is exactly "सोचिए… तीन… दो… एक…" (in English videos: "Think… three… two… one…") and whose onScreenText is "3… 2… 1…", and an ANSWER scene (the answer, then one sentence on why it is right); scene 11 asks viewers to comment how many they got right. Every answer must be definitely correct and the only right answer; riddles must be fair (the answer fits every clue); no trick questions based on spelling, and no questions about things that change (current prices, who holds a post)',
@@ -83,6 +88,18 @@ export const FORMATS = {
 };
 
 export const formatOf = key => FORMATS[key] || FORMATS.facts;
+// The ending line (call to action) for this video's format (31 Dec 2026): the channel's own
+// line for the format, else the channel's single line when it makes only one format, else the
+// format's default. A channel's old single line ("…कड़वी सच्चाइयों…") no longer ends every format.
+export function ctaFor(profile = {}) {
+  const key = formatKeyOf(profile);
+  const own = String(profile?.factVideo?.ctas?.[key] || '').trim();
+  if (own) return own;
+  const formats = cleanFormats(profile?.factVideo?.formats);
+  const single = String(profile?.content?.callToAction || '').trim();
+  if (formats.length === 1 && single && single !== 'Natural and relevant to the channel') return single;
+  return formatOf(key).cta;
+}
 export const formatKeyOf = profile => (FORMATS[profile?.content?.factFormat] ? profile.content.factFormat : 'facts');
 export const cleanFormats = list => { const out = [...new Set((Array.isArray(list) ? list : []).map(String).filter(k => FORMATS[k]))]; return out.length ? out : ['facts']; };
 
