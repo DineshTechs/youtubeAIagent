@@ -1,4 +1,6 @@
 // Trend-based topics for a channel profile (database + providers).
+import {cleanFormats} from '../../utils/videoFormats.js';
+import {queuePick} from '../../utils/topicQueue.js';
 import Story from '../../models/Story.js';
 import {env} from '../../config/env.js';
 import {buildChannelProfile} from '../channelProfile.js';
@@ -23,7 +25,12 @@ export async function chooseTopic(series,{provider}={}){
   const profile=buildChannelProfile(series);
   const source=profile.content?.topicSource||'queue-then-trending';
   const queue=Array.isArray(series.topicIdeas)?series.topicIdeas.filter(Boolean):[];
-  if(source!=='trending'&&queue.length){const cursor=Number(series.topicCursor||0);return {topic:queue[cursor%queue.length],source:'topic-queue',advanceQueue:true};}
+  if(source!=='trending'&&queue.length){
+    // A topic labelled with a format the channel no longer makes (e.g. "[facts] …" after
+    // Amazing Facts was switched off, 2 Jan 2027) is passed over, not made.
+    const pick=queuePick(queue,Number(series.topicCursor||0),cleanFormats(profile.factVideo?.formats||series.channelProfile?.factVideo?.formats));
+    if(pick)return {topic:pick.topic,source:'topic-queue',advanceQueue:true,cursor:pick.cursor,passedOver:pick.passedOver};
+  }
   if(source==='queue')return {topic:null,source:'ai-selected'};
   try{
     const {ideas,region}=await trendIdeasFor(series,{count:3,provider});

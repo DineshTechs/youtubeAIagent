@@ -215,7 +215,8 @@ async function runJob(job){
       // Topic queue (26 Dec 2026): it moves on only once the script has passed its checks.
       // A script that fails keeps its topic for one more try (with a new script); a topic
       // that fails twice in a row is passed over so the queue never gets stuck on it.
-      const topicCursorNow=Number(series.topicCursor||0);
+      const topicCursorNow=Number.isInteger(chosen.cursor)?chosen.cursor:Number(series.topicCursor||0);
+      if(chosen.passedOver)await GenerationJob.findByIdAndUpdate(jobId,{$push:{logs:{at:new Date(),level:'info',message:`Passed over ${chosen.passedOver} topic${chosen.passedOver>1?'s':''} in the queue labelled with a format this channel no longer makes.`}}});
       // The used topic goes to topicHistory, and the queue refills itself when few are left (27 Dec 2026).
       const advanceTopic=async()=>{if(!chosen.advanceQueue)return;const q=(series.topicIdeas||[]).filter(Boolean),n=q.length;await Series.findByIdAndUpdate(series._id,{$set:{topicCursor:(topicCursorNow+1)%Math.max(1,n),topicRetry:null},$push:{topicHistory:{$each:[q[topicCursorNow%Math.max(1,n)]].filter(Boolean),$slice:-300}}});refillTopicsIfLow(series._id).catch(e=>console.error('Topic refill failed:',e.message));};
       const topicFailed=async(reason)=>{

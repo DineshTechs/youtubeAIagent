@@ -76,3 +76,15 @@ test('31 Dec: the ending line follows the video\'s format, not the channel\'s ol
   assert.match(d, /ऐसे ही रोचक तथ्यों/); assert.doesNotMatch(d, /कड़वी सच्चाइयों/);
   assert.deepEqual(factSettingsOf({factVideo: {ctas: {money: ' पैसे वाली लाइन ', nope: 'x', quiz: ''}}}).ctas, {money: 'पैसे वाली लाइन'});
 });
+
+import {queuePick, dropOffFormatTopics} from '../src/utils/topicQueue.js';
+test('2 Jan 2027: a [facts] topic is not made on a channel with Amazing Facts switched off', () => {
+  const q = ['[facts] हाथी', '[truths] इज़्ज़त', '[money] UPI', '[facts] रीढ़', '[quiz] भारत', 'बिना लेबल'];
+  const kalyug = ['truths', 'money', 'history', 'quiz'];
+  assert.deepEqual(queuePick(q, 3, kalyug), {topic: '[quiz] भारत', cursor: 4, passedOver: 1});
+  assert.deepEqual(queuePick(q, 0, kalyug), {topic: '[truths] इज़्ज़त', cursor: 1, passedOver: 1});
+  assert.equal(queuePick(q, 5, kalyug).topic, 'बिना लेबल');
+  assert.equal(queuePick(['[facts] a', '[facts] b'], 0, kalyug), null);
+  assert.deepEqual(queuePick(q, 3, ['facts']), {topic: '[facts] रीढ़', cursor: 3, passedOver: 0});
+  assert.deepEqual(dropOffFormatTopics(q, 3, kalyug), {topicIdeas: ['[truths] इज़्ज़त', '[money] UPI', '[quiz] भारत', 'बिना लेबल'], topicCursor: 2});
+});

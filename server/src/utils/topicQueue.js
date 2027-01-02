@@ -74,3 +74,18 @@ export function refilledQueue(series = {}, newTopics = []) {
   const cursor = Math.min(Number(series.topicCursor || 0), queue.length);
   return {topicIdeas: [...queue.slice(cursor), ...newTopics], topicCursor: 0, used: queue.slice(0, cursor)};
 }
+
+// First topic from the cursor on whose format the channel makes (unlabelled topics always fit).
+export function queuePick(queue,cursor,formats){
+  const n=queue.length;if(!n)return null;
+  for(let k=0;k<n;k++){const i=(cursor+k)%n;const f=topicFormat(queue[i]).format;if(!f||formats.includes(f))return {topic:queue[i],cursor:i,passedOver:k};}
+  return null;
+}
+
+// Remove queue topics whose [label] names a format the channel no longer makes; keep the cursor on the same next topic.
+export function dropOffFormatTopics(ideas, cursor, formats) {
+  const q = (Array.isArray(ideas) ? ideas : []).filter(Boolean); let c = Math.min(Number(cursor || 0), q.length);
+  const keep = [];
+  q.forEach((t, i) => { const f = topicFormat(t).format; if (!f || formats.includes(f)) keep.push(t); else if (i < c) c--; });
+  return {topicIdeas: keep, topicCursor: keep.length ? c % keep.length : 0};
+}

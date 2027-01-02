@@ -13,6 +13,7 @@ import {cleanQuery, factSettingsOf, STOCK_SOURCES} from '../utils/stockClips.js'
 import {remainingTopics} from '../utils/topicQueue.js';
 import {FACT_CHECK_LABELS} from '../utils/storyCraft.js';
 import {FORMATS, FORMAT_KEYS, topicFormat} from '../utils/videoFormats.js';
+import {dropOffFormatTopics} from '../utils/topicQueue.js';
 import Story from '../models/Story.js';
 import {refillTopicsIfLow} from '../services/topics/topicRefill.js';
 
@@ -44,6 +45,8 @@ r.put('/profile/:id', async (req, res) => {
     if (b.factVideo && typeof b.factVideo === 'object') cp.factVideo = factSettingsOf({factVideo: {...(cp.factVideo || {}), ...b.factVideo}});
     if (typeof b.niche === 'string') { const n = b.niche.trim().slice(0, 120); if (!n) return res.status(400).json({error: 'The niche cannot be empty.'}); s.niche = n; cp.niche = n; }
     s.channelProfile = cp; s.markModified('channelProfile');
+    // Topics labelled with a format that is now switched off leave the queue (2 Jan 2027).
+    if (b.factVideo?.formats) { const kept = dropOffFormatTopics(s.topicIdeas, s.topicCursor, cp.factVideo.formats); s.topicIdeas = kept.topicIdeas; s.topicCursor = kept.topicCursor; }
     await s.save();
     res.json(profileRow(s.toObject()));
   } catch (e) { res.status(500).json({error: e.message}); }
