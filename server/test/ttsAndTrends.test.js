@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {azureSpeech,googleTts,elevenLabsTts,listVoices,chunkText,localeOfVoice} from '../src/services/media/freeTts.js';
-import {createMcpClient,parseRpcBody,findTtsTool,buildTtsArgs,audioFromResult,mcpSynthesize,mcpDescribe,retryDelayMs,resetMcpSessions} from '../src/services/media/mcpTts.js';
+import {createMcpClient,parseRpcBody,findTtsTool,buildTtsArgs,audioFromResult,mcpSynthesize,mcpDescribe,retryDelayMs,resetMcpSessions,isRateLimitText,rateLimitWaitMs} from '../src/services/media/mcpTts.js';
 import {parseTrendsRss,collectTrends,_clearTrendCache} from '../src/services/trends/trendSources.js';
 import {normalizeTopicIdeas,trendInstruction,suggestTrendingTopics} from '../src/services/trends/trendTopics.js';
 
@@ -325,4 +325,32 @@ test('narration Test returns a playable sample with the right audio type', async
   assert.equal(audioSample(Buffer.from('OggS' + 'x'.repeat(2000))).mime, 'audio/ogg');
   assert.equal(Buffer.from(audioSample(Buffer.from('ID3abc')).data, 'base64').toString(), 'ID3abc');
   assert.equal(audioSample(Buffer.alloc(4 * 1024 * 1024)), null);
+});
+
+// 2 Jan 2027: AI Awaaz sent "Too many requests in a minute" as a tool error; the app switched
+// the whole video to the backup voice at once. Now it waits and tries the scene again.
+test('MCP: a per-minute limit reply is waited out and the scene retried in AI Awaaz', async () => {
+  resetMcpSessions();
+  let n = 0;
+  const {f, seen} = fakeMcp({tools, call: () => (++n <= 2 ? {isError: true, content: [{type: 'text', text: 'Too many requests in a minute. Please wait a little.'}]} : audioCall())});
+  const waits = [];
+  const audio = await mcpSynthesize({url: 'https://rl/mcp', apiKey: 'secret', text: 'नमस्ते', gapMs: 0, sleep: async ms => { waits.push(ms); }}, f);
+  assert.ok(audio.length > 500);
+  assert.deepEqual(waits.filter(w => w >= 5000), [20000, 40000]);
+  assert.equal(seen.filter(s => s.method === 'tools/call').length, 3);
+});
+test('MCP: still limited after 3 waits -> a clear error, so the backup voice is used', async () => {
+  resetMcpSessions();
+  const {f} = fakeMcp({tools, call: () => ({isError: true, content: [{type: 'text', text: 'Too many requests in a minute. Please wait a little.'}]})});
+  await assert.rejects(mcpSynthesize({url: 'https://rl2/mcp', apiKey: 'secret', text: 'नमस्ते', gapMs: 0, sleep: async () => {}}, f), /still over AI Awaaz's per-minute limit after waiting 3 times/);
+});
+test('MCP: other tool errors are not waited on', async () => {
+  resetMcpSessions();
+  let calls = 0;
+  const {f} = fakeMcp({tools, call: () => { calls++; return {isError: true, content: [{type: 'text', text: 'Insufficient credits'}]}; }});
+  await assert.rejects(mcpSynthesize({url: 'https://rl3/mcp', apiKey: 'secret', text: 'x', gapMs: 0, sleep: async () => {}}, f), /Insufficient credits/);
+  assert.equal(calls, 1);
+  assert.equal(isRateLimitText('Insufficient credits'), false);
+  assert.equal(isRateLimitText('Rate limit exceeded'), true);
+  assert.equal(rateLimitWaitMs('wait 30 seconds', 0), 31000);
 });

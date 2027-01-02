@@ -22,7 +22,7 @@ test('five formats, each with its own rules and a 7-point check', () => {
   assert.match(sceneRule(90, {format: 'money'}), /never name a stock, fund, coin, app, bank or company/);
   assert.match(sceneRule(90, {format: 'money'}), /सामान्य जानकारी है/);
   assert.match(sceneRule(90, {format: 'history'}), /legend is a legend/);
-  assert.match(sceneRule(90, {format: 'quiz'}), /^exactly 11 scenes/);
+  assert.match(sceneRule(90, {format: 'quiz'}), /^exactly 8 scenes/);
   assert.match(sceneRule(90, {format: 'quiz'}), /सोचिए… तीन… दो… एक…/);
   assert.match(sceneRule(90, {format: 'nope'}), /4-6 amazing facts/, 'unknown format = amazing facts');
 });
@@ -36,7 +36,7 @@ test('the check follows the video\'s format: money safety and respect fail a scr
   assert.equal(qaPack({}).format, 'facts');
   assert.equal(formatKeyOf({content: {factFormat: 'quiz'}}), 'quiz');
   assert.match(revisionInstruction({format: 'quiz'}), /riddles & quiz video/);
-  assert.match(revisionInstruction({format: 'quiz'}), /exactly 11 scenes/);
+  assert.match(revisionInstruction({format: 'quiz'}), /exactly 8 scenes/);
 });
 
 test('quiz scripts: short question scenes and repeated countdowns are fine', () => {

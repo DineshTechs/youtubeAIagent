@@ -128,6 +128,15 @@ export function createMcpClient({url=DEFAULT_MCP_TTS_URL,apiKey,maxRetries=3,sle
 // not before every scene. Calls go one at a time with a small gap between them.
 const TOOLS_TTL_MS=10*60*1000;
 export const MIN_GAP_MS=400;
+// Speech calls are spaced further apart: AI Awaaz limits requests per minute, and an
+// 11-scene quiz sent back to back went over it (2 Jan 2027).
+export const SPEECH_GAP_MS=3000;
+// AI Awaaz can report its per-minute limit as a normal tool error ("Too many requests in
+// a minute. Please wait a little.") instead of HTTP 429. That is a wait signal, not a failure.
+export function isRateLimitText(msg){return /too many requests|rate[\s-]?limit|per minute|in a minute|slow down|please wait/i.test(String(msg||''));}
+export function rateLimitWaitMs(msg,attempt){const m=/(\d+)\s*(?:s\b|sec|second)/i.exec(String(msg||''));const n=m?Number(m[1])*1000+1000:[20000,40000,60000][attempt]??60000;return Math.min(90000,Math.max(5000,n));}
+export const RATE_LIMIT_RETRIES=3;
+const ACCOUNT_TTL_MS=10*60*1000;
 const sessions=new Map();
 let queue=Promise.resolve(),lastCallAt=0;
 export function resetMcpSessions(){sessions.clear();describeCache.clear();queue=Promise.resolve();lastCallAt=0;}
@@ -231,12 +240,16 @@ async function enhanceText(client,tool,text){
     return typeof out==='string'&&out.trim().length>=text.length*0.5?out.trim():text;
   }catch{return text;}
 }
-export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,language,text,enhance=false,sleep,gapMs},fetchImpl=mcpFetch){
+export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,language,text,enhance=false,sleep,gapMs=SPEECH_GAP_MS},fetchImpl=mcpFetch){
   if(!apiKey)throw new McpError('add your AI Awaaz API key in Settings → Narration.',401);
-  return withSession({url,apiKey,sleep,gapMs},fetchImpl,async({client,tools})=>{
+  const wait=sleep||defaultSleep;
+  return withSession({url,apiKey,sleep,gapMs},fetchImpl,async(sess)=>{
+    const {client,tools}=sess;
     const tool=findTtsTool(tools,preferredTool);
     if(!tool)throw new McpError(`no text-to-speech tool found. The server offers: ${tools.map(t=>t.name).join(', ')||'no tools'}.`);
-    const models=allowedModelsOf(await readAccount(client,tools));
+    // The account (allowed voice models) is read once per 10 minutes, not before every scene.
+    if(!sess.account||Date.now()-sess.accountAt>ACCOUNT_TTL_MS){sess.account=await readAccount(client,tools);sess.accountAt=Date.now();}
+    const models=allowedModelsOf(sess.account);
     const model=models[0]||'';
     voice=await resolveVoice(client,tools,voice,language,models);
     const enhancer=enhance?findEnhanceTool(tools):null;
@@ -244,7 +257,16 @@ export async function mcpSynthesize({url,apiKey,tool:preferredTool,voice,languag
     for(const piece of splitByChars(text)){
       const spoken=enhancer?await enhanceText(client,enhancer,piece):piece;
       let result;
-      try{result=await client.callTool(tool.name,buildTtsArgs(tool,{text:spoken,voice,language,model}));}
+      try{
+        for(let attempt=0;;attempt++){
+          try{result=await client.callTool(tool.name,buildTtsArgs(tool,{text:spoken,voice,language,model}));break;}
+          catch(e){
+            if(!isRateLimitText(e?.message)||e.status===401||e.status===403)throw e;
+            if(attempt>=RATE_LIMIT_RETRIES){const err=new McpError(`still over AI Awaaz's per-minute limit after waiting ${RATE_LIMIT_RETRIES} times (${String(e.message).replace(/^AI Awaaz \(MCP\):\s*/,'')}).`,429);err.rateLimited=true;throw err;}
+            await wait(rateLimitWaitMs(e.message,attempt));
+          }
+        }
+      }
       catch(e){
         // A voice copied from another computer or typed by hand is often not a valid AI Awaaz voice id.
         if(/voice/i.test(String(e?.message||''))){

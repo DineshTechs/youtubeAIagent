@@ -5,7 +5,7 @@ import {useEffect, useState} from 'react';
 
 const STEPS = [
   ['Topic and format', 'The next topic in the channel\'s queue (each topic is tagged with its format, and the formats take turns), or the one you type on a format\'s tab.'],
-  ['Script', 'The script AI writes it with that format\'s rules: true facts explained simply, harsh truths with everyday examples, money points with rupee examples, history answers, or 3 riddles with a countdown.'],
+  ['Script', 'The script AI writes it with that format\'s rules: true facts explained simply, harsh truths with everyday examples, money points with rupee examples, history answers, or 3 riddles with a countdown; viewers write the answers in the comments.'],
   ['Script check', 'A reviewer AI checks it with that format\'s 7 points. A failed point means the script is fixed (up to 2 rounds) or written again.'],
   ['Pictures', 'An AI picture for every scene (or a stock clip, if you choose clips and have a key).'],
   ['Voice & captions', 'Narration voice, word-by-word captions, music and the narration check.'],
@@ -15,7 +15,7 @@ const SOURCES = [['pexels,pixabay', 'Pexels, then Pixabay'], ['pixabay,pexels', 
 const NAME = {pexels: 'Pexels', pixabay: 'Pixabay'};
 // 30 Dec 2026: the formats a channel rotates (server: utils/videoFormats.js).
 // Default ending lines (server: utils/videoFormats.js).
-const CTA_DEFAULTS = {facts: 'ऐसे ही रोचक तथ्यों के लिए चैनल को सब्सक्राइब करें', truths: 'ज़िंदगी की ऐसी ही कड़वी सच्चाइयों के लिए चैनल को सब्सक्राइब करें', money: 'पैसे की ऐसी ही काम की बातों के लिए चैनल को सब्सक्राइब करें', history: 'ऐसे ही "ऐसा क्यों?" के जवाबों के लिए चैनल को सब्सक्राइब करें', quiz: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें'};
+const CTA_DEFAULTS = {facts: 'ऐसे ही रोचक तथ्यों के लिए चैनल को सब्सक्राइब करें', truths: 'ज़िंदगी की ऐसी ही कड़वी सच्चाइयों के लिए चैनल को सब्सक्राइब करें', money: 'पैसे की ऐसी ही काम की बातों के लिए चैनल को सब्सक्राइब करें', history: 'ऐसे ही "ऐसा क्यों?" के जवाबों के लिए चैनल को सब्सक्राइब करें', quiz: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें, और अपने जवाब कमेंट में ज़रूर लिखिए'};
 const FORMATS = [['facts', 'रोचक तथ्य · Amazing facts'], ['truths', 'कड़वे सच · Harsh truths'], ['money', 'पैसे की समझ · Money sense'], ['history', 'भारत का इतिहास · History & why'], ['quiz', 'पहेलियाँ · Riddles & quiz']];
 
 function Check({ok, children}) { return <li className={ok ? 'ok' : 'missing'}><span aria-hidden="true">{ok ? '✓' : '✕'}</span> {children}</li>; }

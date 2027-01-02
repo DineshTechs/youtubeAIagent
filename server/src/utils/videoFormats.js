@@ -71,18 +71,19 @@ export const FORMATS = {
   },
   quiz: {
     name: 'Riddles & quiz', nameHi: 'पहेलियाँ और क्विज़',
-    cta: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें',
+    // No answers in the video (2 Jan 2027): viewers write their answers in the comments.
+    cta: 'रोज़ नई पहेलियों के लिए चैनल को सब्सक्राइब करें, और अपने जवाब कमेंट में ज़रूर लिखिए',
     topic: 'a theme for 3 riddles or general-knowledge questions, e.g. "3 पहेलियाँ जो 90% लोग नहीं सुलझा पाते" or "भारत के बारे में 3 सवाल"',
-    sceneCount: 11, sceneRule: 'exactly 11 scenes',
-    rule: () => 'exactly 3 questions (riddles - पहेलियाँ - or general-knowledge questions on one theme), from easy to hard, laid out as exactly 11 scenes: scene 1 is the hook (e.g. "सिर्फ़ 10% लोग तीनों सवालों का सही जवाब दे पाते हैं"); then for each question three scenes: a QUESTION scene (read the question clearly in one or two sentences; its onScreenText is the question, short), a COUNTDOWN scene whose narration is exactly "सोचिए… तीन… दो… एक…" (in English videos: "Think… three… two… one…") and whose onScreenText is "3… 2… 1…", and an ANSWER scene (the answer, then one sentence on why it is right); scene 11 asks viewers to comment how many they got right. Every answer must be definitely correct and the only right answer; riddles must be fair (the answer fits every clue); no trick questions based on spelling, and no questions about things that change (current prices, who holds a post)',
+    sceneCount: 8, sceneRule: 'exactly 8 scenes',
+    rule: () => 'exactly 3 questions (riddles - पहेलियाँ - or general-knowledge questions on one theme), from easy to hard, laid out as exactly 8 scenes: scene 1 is the hook (e.g. "सिर्फ़ 10% लोग तीनों सवालों का सही जवाब दे पाते हैं"); then for each question two scenes: a QUESTION scene (say "सवाल नंबर एक" / "पहेली नंबर दो" and read the question clearly in one or two sentences; its onScreenText is the question, short) and a COUNTDOWN scene whose narration is exactly "सोचिए… तीन… दो… एक…" (in English videos: "Think… three… two… one…") and whose onScreenText is "3… 2… 1…"; scene 8 asks viewers to write their answers to all three in the comments, and the very last line of the video tells them to write the answer in the comments. NEVER say, show or hint at any answer anywhere in the video: no answer scene, no answer in onScreenText, and no picture (imagePrompt) that shows the answer (picture the theme or the clues instead). Every question must still have one definitely correct answer that the viewer can work out; riddles must be fair (one answer fits every clue); no trick questions based on spelling, and no questions about things that change (current prices, who holds a post)',
     checks: [
-      ['a', 'Every answer is definitely correct and the only right answer; riddles are fair (the answer fits every clue)', true],
+      ['a', 'Every question has one definitely correct answer (work it out and write it in your notes, it is not in the video); riddles are fair (one answer fits every clue)', true],
       ['b', 'The hook makes the viewer want to try', false],
-      ['c', 'Each question is followed by its countdown scene and then its answer with a reason, in that order (11 scenes in all)', true],
+      ['c', 'No answer is said, shown on screen or pictured anywhere; each question is followed by its countdown scene (8 scenes in all)', true],
       ['d', 'Nothing is repeated except the countdown, no padding', true],
       ['e', 'No grammar or wrong-word mistakes in the narration language (quote them)', true],
       ['f', 'The questions go from easy to hard and are clear', false],
-      ['g', 'It ends asking how many the viewer got right', false]
+      ['g', 'The last line asks viewers to write their answers in the comments', false]
     ]
   }
 };

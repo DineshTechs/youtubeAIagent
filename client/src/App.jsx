@@ -334,7 +334,7 @@ const NAV=[
   ['truths','Harsh Truths','Harsh truths about people, relationships and respect','Formats'],
   ['money','Money Sense','Everyday money sense, scams and EMIs','Formats'],
   ['history','History & Why','India history and why things are the way they are','Formats'],
-  ['quiz','Riddles & Quiz','Riddles and quizzes with a countdown','Formats'],
+  ['quiz','Riddles & Quiz','Riddles and quizzes with a countdown; answers go in the comments','Formats'],
   ['factsFormat','Amazing Facts','Amazing facts','Formats'],
   ['profiles','Channel Profiles','Who each channel is for, voice, schedule and YouTube','Channels'],
   ['facts','Formats & pictures','Which formats each channel makes, pictures and script checks','Channels'],
